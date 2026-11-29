@@ -1,0 +1,34 @@
+name: Sondeo de fuentes de precios
+
+# Prueba, desde el runner de GitHub (IP de datacenter), qué APIs de precios
+# responden. Solo lee: no recibe secrets, no toca Supabase ni Anthropic, y no
+# puede gastar saldo. Existe porque una fuente que funciona desde un Mac puede
+# estar bloqueada para un runner, y eso solo se sabe probando desde él.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sondear fuentes
+        run: node scripts/probe-sources.mjs 2>&1 | tee probe-output.log
+      - name: Guardar resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sondeo-${{ github.run_id }}
+          path: |
+            probe-result.json
+            probe-output.log
+          if-no-files-found: ignore
+          retention-days: 14

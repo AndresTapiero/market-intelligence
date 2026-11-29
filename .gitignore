@@ -16,3 +16,5 @@ logs/
 .raw-response-cache.json
 analysis-raw.json
 analysis-output.log
+probe-result.json
+probe-output.log
