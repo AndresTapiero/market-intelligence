@@ -352,3 +352,41 @@ export function pricesFromAssetData(assetData = []) {
   }
   return out;
 }
+
+// ─── VALIDACIÓN DE UNA COMPRA/VENTA ───────────────────────────────────────────
+/**
+ * ¿El precio digitado es creíble frente al último precio conocido del activo?
+ * Devuelve null si lo es, o { tipo, desvio, mensaje } para pedir confirmación.
+ *
+ * Nació del META de octubre de 2026: se registraron 744 acciones a $0.0402 en
+ * vez de 0.0402 a $744 — cantidad y precio intercambiados. El monto
+ * ($29.91) era correcto, así que validar el monto no lo atrapaba, y el
+ * portafolio saltó a $565.000. Por eso se compara contra el precio del
+ * activo, y se reconoce el intercambio de forma explícita.
+ *
+ * Solo advierte, no bloquea: entre reportes un precio real puede moverse
+ * mucho, y bloquear impediría registrar una compra verdadera.
+ */
+export function checkTradePrice({ price, qty, refPrice, type }) {
+  if (!(refPrice > 0) || !(price > 0)) return null;
+
+  const limite = type === 'crypto' ? 0.6 : 0.35;
+  const desvio = price / refPrice - 1;
+  if (Math.abs(desvio) <= limite) return null;
+
+  const fmt = v => '$' + (v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+  const pct = Math.round(Math.abs(desvio) * 100);
+
+  if (qty > 0 && Math.abs(qty / refPrice - 1) <= limite) {
+    return {
+      tipo: 'invertido', desvio,
+      mensaje: `Parece que la cantidad y el precio están invertidos: precio ${fmt(price)}, ` +
+               `cantidad ${qty}, y el activo cotiza cerca de ${fmt(refPrice)}. ¿Registrar así de todos modos?`,
+    };
+  }
+  return {
+    tipo: 'lejos', desvio,
+    mensaje: `El precio ${fmt(price)} está ${pct}% ${desvio > 0 ? 'por encima' : 'por debajo'} ` +
+             `del último precio conocido (${fmt(refPrice)}). ¿Es correcto?`,
+  };
+}

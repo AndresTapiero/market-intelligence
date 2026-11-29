@@ -6,7 +6,7 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, checkTradePrice } from './portfolio-model.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
@@ -1038,6 +1038,8 @@ class InvestmentApp {
         return;
       }
 
+      if (!this._confirmarPrecio(key, qty, price)) return;
+
       this.uiManager.setButtonLoading('#buyModalOverlay .modal-submit', true);
 
       const result = await this.transactionService.recordBuy(key, qty, price, fundamento, date, targetPrice, newType, commission);
@@ -1058,6 +1060,17 @@ class InvestmentApp {
     }
   }
 
+  /** Pide confirmación si el precio digitado se aleja del último conocido del activo. */
+  _confirmarPrecio(key, qty, price) {
+    const meta = (window.ASSET_DATA || []).find(a => a.ticker?.toLowerCase() === String(key).toLowerCase());
+    const alerta = checkTradePrice({
+      price, qty,
+      refPrice: Number(meta?.price),
+      type: window.EXISTING_ASSETS?.[key]?.type ?? meta?.type,
+    });
+    return alerta ? window.confirm(alerta.mensaje) : true;
+  }
+
   async submitSale() {
     try {
       const key = document.getElementById('sellAssetSelect')?.value;
@@ -1071,6 +1084,8 @@ class InvestmentApp {
         this.uiManager.showError('Completa el activo, la cantidad y el precio.');
         return;
       }
+
+      if (!this._confirmarPrecio(key, qty, price)) return;
 
       const asset = window.EXISTING_ASSETS?.[key];
       if (!asset || asset.qty < qty) {
