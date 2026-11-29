@@ -881,15 +881,25 @@ class InvestmentApp {
 
   // === Edición de una compra ===
   openEditBuy(id) {
+    // alert(), no un toast: si esto falla el usuario no ve nada más, y un
+    // toast que no se pinta (o que dura un segundo) es indistinguible de
+    // "el botón no hace nada".
+    try {
+      this._abrirEditorDeCompra(id);
+    } catch (err) {
+      console.error('Editar compra:', err);
+      window.alert('No se pudo abrir el editor de la compra.\n\n' + (err?.message || err));
+    }
+  }
+
+  _abrirEditorDeCompra(id) {
     const row = this._buyRows?.get(String(id));
     if (!row) {
-      this.uiManager.showError('No se encontró la compra. Recarga la bitácora e inténtalo de nuevo.');
-      return;
+      throw new Error('No se encontró la compra (id ' + id + ') en la lista cargada. Recarga la bitácora con el botón ↺.');
     }
     const modal = document.getElementById('editBuyModalOverlay');
     if (!modal) {
-      this.uiManager.showError('Falta el formulario de edición: recarga la página (Cmd+Shift+R) para traer la versión nueva.');
-      return;
+      throw new Error('Falta el formulario de edición en esta página: recárgala (Cmd+Shift+R) para traer la versión nueva.');
     }
     const f = buyRowToForm(row);
     this._editingBuyId = String(id);
@@ -916,6 +926,16 @@ class InvestmentApp {
   }
 
   async submitEditBuy() {
+    try {
+      await this._guardarEdicionDeCompra();
+    } catch (err) {
+      console.error('Guardar compra editada:', err);
+      this.uiManager.setButtonLoading('#editBuySubmit', false);
+      window.alert('No se pudo guardar el cambio.\n\n' + (err?.message || err));
+    }
+  }
+
+  async _guardarEdicionDeCompra() {
     const id = this._editingBuyId;
     const row = this._buyRows?.get(id);
     if (!row) { this.uiManager.showError('No se encontró la compra a editar.'); return; }
