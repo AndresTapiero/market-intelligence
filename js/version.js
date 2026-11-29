@@ -3,9 +3,12 @@
 // Antes: el README decía v23, la sticky bar v21, el footer "v21 (2026-07-13)"
 // con una fecha fija del 4 de agosto, el <title> "agosto de 2026" a mano y el
 // PDF exportado lo mismo. Cinco sitios que había que recordar actualizar.
+// El número debe coincidir con CACHE_NAME en service-worker.js (lo comprueba
+// test/deploy-consistency.test.js): así un pantallazo dice qué código corre.
+// Sube los dos en cada despliegue.
 // Classic script (not a module) — loaded with <script src defer>
 
-window.BUILD = 'v24';
+window.BUILD = 'v25';
 
 document.addEventListener('DOMContentLoaded', function () {
   var mes = new Date().toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });

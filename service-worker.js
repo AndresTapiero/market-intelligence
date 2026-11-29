@@ -3,7 +3,7 @@
 // regenera mensualmente), y solo se sirve el cache cuando no hay red.
 // IMPORTANTE: sube este numero cada vez que la lista de abajo cambie —
 // un CACHE_NAME distinto fuerza a borrar el cache viejo en 'activate'.
-const CACHE_NAME = 'market-intel-cache-v6';
+const CACHE_NAME = 'market-intel-cache-v25';
 const urlsToCache = [
   './latest-report.html',
   './manifest.json',
@@ -39,6 +39,9 @@ const urlsToCache = [
   './js/portfolio-history-service.js',
   './js/transaction-service.js',
   './js/ui-manager.js',
+  './js/demo-client.js',
+  './js/demo-data.js',
+  './js/vendor/supabase-js-2.119.2.js',
   './js/version.js'
 ];
 
@@ -72,8 +75,14 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   if (!request.url.startsWith('http')) return;
 
+  // cache:'no-cache' obliga a revalidar con el servidor. Sin esto, la caché HTTP
+  // de GitHub Pages (hasta 10 min) puede servir un app.js viejo con un HTML
+  // nuevo tras un despliegue. Solo para lo propio; lo de terceros (fuentes, CDN)
+  // sigue con su caché normal.
+  const propio = new URL(request.url).origin === self.location.origin;
+
   event.respondWith(
-    fetch(request)
+    fetch(request, propio ? { cache: 'no-cache' } : undefined)
       .then(response => {
         if (response.status === 200 && response.type !== 'error') {
           const responseToCache = response.clone();
