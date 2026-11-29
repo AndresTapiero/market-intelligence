@@ -4,7 +4,12 @@ on:
   schedule:
     # Día 26 de cada mes, 12:00 UTC = 07:00 Colombia (UTC-5)
     - cron: '0 12 26 * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      solo_precios:
+        description: 'Solo precios y macro (no llama a Anthropic, no gasta saldo)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -52,7 +57,19 @@ jobs:
           PORTFOLIO_USER_ID:    ${{ secrets.PORTFOLIO_USER_ID }}
         run: npm run dry-run
 
+      # Sin ANTHROPIC_API_KEY en env: aunque hubiera un bug, este paso no
+      # puede gastar saldo. Por defecto al lanzarlo a mano.
+      - name: Solo precios (sin Anthropic)
+        if: github.event_name == 'workflow_dispatch' && inputs.solo_precios
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PORTFOLIO_USER_ID:    ${{ secrets.PORTFOLIO_USER_ID }}
+        run: |
+          set -o pipefail
+          node analyze.js --prices-only 2>&1 | tee analysis-output.log
+
       - name: Ejecutar análisis mensual
+        if: github.event_name != 'workflow_dispatch' || !inputs.solo_precios
         env:
           ANTHROPIC_API_KEY:    ${{ secrets.ANTHROPIC_API_KEY }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

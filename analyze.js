@@ -3,11 +3,14 @@
  * analyze.js v3 — Nueva arquitectura Supabase-first
  *
  * Flujo:
- *   1. Lee posiciones actuales desde Supabase (inv_journal)
- *   2. Llama Anthropic API con web_search para obtener precios y análisis
+ *   1. Lee posiciones actuales desde Supabase (inv_journal + portfolio_baseline)
+ *   2. Precios y macro desde APIs públicas gratuitas (market-data.js). Si
+ *      fallan, aborta SIN llamar a Anthropic.
  *   3. Guarda en Supabase: portfolio_history + portfolio_assets
- *   4. Regenera tabs/resumen.html con el análisis fresco
- *   5. Git push de tabs/resumen.html (NO toca latest-report.html)
+ *   4. Anthropic (sin búsquedas) redacta el análisis sobre esos datos
+ *   5. Regenera tabs/resumen.html; el workflow lo publica
+ *
+ *   `node analyze.js --prices-only` hace 1-3 y no llama a Anthropic.
  *
  * Secrets requeridos en GitHub Actions:
  *   ANTHROPIC_API_KEY      — clave de Anthropic
@@ -17,7 +20,7 @@
 
 import Anthropic            from '@anthropic-ai/sdk';
 import { createClient }     from '@supabase/supabase-js';
-import { buildHoldings, BASELINE } from './js/baseline.js';
+import { buildHoldings } from './js/baseline.js';
 
 // ─── BASELINE: portfolio_baseline (Supabase) con fallback a js/baseline.js ────
 // Mismo patrón de resiliencia que el resto del proyecto: si la tabla no
@@ -47,6 +50,7 @@ async function getBaselineHoldings(supabase) {
   return holdings;
 }
 import { writeFileSync, readFileSync } from 'fs';
+import { fetchPrices, fetchMacro } from './market-data.js';
 import { pathToFileURL }    from 'url';
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
@@ -76,59 +80,6 @@ function deriveKeys(positions) {
     .filter(([, a]) => a.qty > 0)
     .map(([k]) => k)
     .sort();
-}
-
-// Cuántas cripto reciben precio fresco cada mes, por peso en el portafolio.
-const CRYPTO_A_CONSULTAR = 4;
-
-// Dominios de cotización directa: páginas de "quote" con poco HTML alrededor
-// del precio (sin navegación, comentarios ni anuncios). La corrida del
-// 2026-08-26 costó ~$1 con 162.722 tokens de ENTRADA — casi todo contenido de
-// páginas buscadas sin restricción. Acotar a estas fuentes reduce ese peso
-// directamente, y de paso da resultados más consistentes mes a mes.
-const DOMINIOS_CONFIABLES = [
-  'finance.yahoo.com',   // acciones, ETFs y cripto en USD, una sola fuente
-  'coingecko.com',       // respaldo para cripto de baja capitalización
-  'banrep.gov.co',       // TRM oficial de Colombia
-  'dolar-colombia.com',  // respaldo de TRM si banrep no es indexable ese día
-];
-
-/**
- * Subconjunto de activos cuyo precio se busca en la web.
- *
- * Buscar los 18 costaba ~$1 por corrida (145k tokens de entrada) y, peor,
- * obligaba al modelo a inventar los precios de las memecoins que no podía
- * verificar. Se consultan:
- *
- *   - todas las acciones y ETFs: son el núcleo de la estrategia y tienen
- *     precio público y fiable;
- *   - las ${CRYPTO_A_CONSULTAR} cripto de mayor valor, que concentran casi
- *     todo el peso del bloque.
- *
- * El resto conserva el precio del reporte anterior. Un precio de hace un mes
- * en un activo que vale $2 es mejor que uno inventado en cualquiera.
- */
-function derivePriceKeys(positions, previousPrices) {
-  const activos = Object.entries(positions).filter(([, a]) => a.qty > 0);
-
-  const equities = activos
-    .filter(([, a]) => a.type === 'stock' || a.type === 'etf')
-    .map(([k]) => k);
-
-  const valorDe = ([k, a]) => a.qty * (previousPrices[k] ?? BASELINE[k]?.seedPrice ?? 0);
-  const cripto = activos
-    .filter(([, a]) => a.type === 'crypto')
-    .sort((x, y) => valorDe(y) - valorDe(x))
-    .slice(0, CRYPTO_A_CONSULTAR)
-    .map(([k]) => k)
-    // TAO queda fuera de la consulta automática a pedido explícito: Yahoo
-    // devuelve 503 en TAO-USD (verificado a mano el 2026-08-27, dos intentos),
-    // y el seguimiento se hace manual por ahora en vez de depender de un
-    // respaldo con un formato de URL distinto. No se reemplaza por otra
-    // cripto — simplemente se consulta una menos este mes.
-    .filter(k => k !== 'tao');
-
-  return [...equities, ...cripto].sort();
 }
 
 // ─── SCHEMA DE SALIDA ─────────────────────────────────────────────────────────
@@ -163,24 +114,20 @@ const ANALYSIS_SCHEMA = (() => {
     type: 'object', additionalProperties: false,
     properties: {
       ticker:   { type: 'string', description: 'Ticker en minusculas, tal como se pidio.' },
-      price:    { type: 'number', description: 'Precio actual en USD. Solo el numero, sin simbolo de moneda ni separadores de miles.' },
-      change7d: { type: 'string', description: 'Variacion a 7 dias, por ejemplo "+1.4%" o "-3.2%".' },
       signal:   { type: 'string', enum: ['BUY', 'HOLD', 'WAIT'] },
       context:  { type: 'string', description: 'Solo para los activos accionables: 2 oraciones de analisis en ASCII. En el resto, cadena vacia.' },
     },
-    required: ['ticker', 'price', 'change7d', 'signal', 'context'],
+    required: ['ticker', 'signal', 'context'],
   };
 
   const watchSchema = {
     type: 'object', additionalProperties: false,
     properties: {
       ticker:   { type: 'string', description: 'Ticker en minusculas.' },
-      price:    { type: 'number' },
-      change7d: { type: 'string' },
       signal:   { type: 'string', enum: ['BUY', 'WAIT'] },
       note:     { type: 'string', description: '1 oracion evaluando la entrada, en ASCII.' },
     },
-    required: ['ticker', 'price', 'change7d', 'signal', 'note'],
+    required: ['ticker', 'signal', 'note'],
   };
 
   return {
@@ -189,7 +136,7 @@ const ANALYSIS_SCHEMA = (() => {
     // Structured outputs exige que `required` cubra TODAS las properties
     // declaradas. newOpportunities y watchlist pueden venir como lista vacía,
     // pero tienen que venir.
-    required: ['analystOpinion', 'riskProfile', 'assets', 'macro', 'newOpportunities', 'watchlist', 'upcomingEvents', 'actions'],
+    required: ['analystOpinion', 'riskProfile', 'assets', 'macroNarrative', 'newOpportunities', 'watchlist', 'actions'],
     properties: {
       analystOpinion: { type: 'string', description: '3-4 oraciones ASCII: que funciona, que arrastra, recomendacion del mes.' },
       riskProfile:    { type: 'string' },
@@ -198,18 +145,7 @@ const ANALYSIS_SCHEMA = (() => {
         description: 'Un elemento por cada ticker solicitado.',
         items: assetSchema,
       },
-      macro: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          usdcop:         { type: 'number', description: 'TRM en pesos por dolar. Solo el numero, ej 4150.32' },
-          fedrate:        { type: 'string', description: 'Rango de la tasa FED, ej "4.25%-4.50%"' },
-          btcDominance:   { type: 'string', description: 'Dominancia de BTC, ej "56.4%"' },
-          fearGreed:      { type: 'number', description: 'Indice Fear & Greed de 0 a 100.' },
-          fearGreedLabel: { type: 'string', description: 'Etiqueta en espanol, ej "Miedo".' },
-          narrative:      { type: 'string', description: '2 oraciones de contexto macro en ASCII.' },
-        },
-        required: ['usdcop', 'fedrate', 'btcDominance', 'fearGreed', 'fearGreedLabel', 'narrative'],
-      },
+      macroNarrative: { type: 'string', description: '2 oraciones de contexto macro en ASCII, basadas en los datos dados.' },
       newOpportunities: {
         type: 'array',
         items: {
@@ -220,19 +156,6 @@ const ANALYSIS_SCHEMA = (() => {
             risk:   { type: 'string', description: 'Riesgo principal, en ASCII.' },
           },
           required: ['asset', 'reason', 'risk'],
-        },
-      },
-      upcomingEvents: {
-        type: 'array',
-        description: 'Eventos de mercado relevantes en los proximos 60 dias para este portafolio.',
-        items: {
-          type: 'object', additionalProperties: false,
-          properties: {
-            fecha: { type: 'string', description: 'Fecha en formato YYYY-MM-DD.' },
-            tipo:  { type: 'string', enum: ['fed', 'earnings', 'macro', 'crypto'] },
-            texto: { type: 'string', description: 'Descripcion breve en ASCII, maximo 60 caracteres.' },
-          },
-          required: ['fecha', 'tipo', 'texto'],
         },
       },
       watchlist: {
@@ -305,7 +228,7 @@ function sanityCheckPrices(assets, previos, positions) {
   for (const [key, datos] of Object.entries(assets)) {
     const nuevo    = toNumber(datos?.price);
     const anterior = previos[key];
-    if (nuevo === null || anterior === undefined || anterior <= 0) continue;
+    if (nuevo === null || nuevo <= 0 || anterior === undefined || anterior <= 0) continue;
 
     revisables.push(key);
     const variacion = (nuevo / anterior - 1) * 100;
@@ -339,8 +262,8 @@ function sanityCheckPrices(assets, previos, positions) {
 
 /**
  * Datos del reporte anterior por activo. Sirven para dos cosas: contrastar los
- * precios nuevos (sanityCheckPrices) y arrastrar los de los activos que este
- * mes no se consultan (ver derivePriceKeys).
+ * precios nuevos (sanityCheckPrices) y arrastrar los de los activos que hoy
+ * ninguna fuente devolvió.
  */
 async function fetchPreviousAssets(supabase) {
   const { data: prev } = await supabase
@@ -555,83 +478,62 @@ async function getPositions(supabase) {
 }
 
 // ─── PROMPT PARA ANTHROPIC ───────────────────────────────────────────────────
-function buildPrompt(positions, cash, keys) {
+function buildPrompt(positions, cash, keys, assets, macro) {
   const today = new Date().toLocaleDateString('es-CO', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
   });
 
-  const tickersList = [...keys, ...WATCHLIST].join(', ').toUpperCase();
+  const fmt = n => n < 1 ? n.toFixed(6) : n.toFixed(2);
+  const filas = keys.map(k => {
+    const a = assets[k];
+    const pos = positions[k];
+    const precio = a
+      ? `$${fmt(a.price)} (7d ${a.change7d ?? '—'})${a.refreshed ? '' : ' [precio del mes pasado]'}`
+      : 'sin precio';
+    return `- ${k.toUpperCase()}: qty ${pos.qty.toFixed(6)}, costAvg $${fmt(pos.costAvg)}, hoy ${precio}`;
+  }).join('\n');
 
-  const activeAssets = keys
-    .map(k => `${k.toUpperCase()} (qty: ${positions[k].qty.toFixed(6)}, costAvg: $${positions[k].costAvg.toFixed(4)})`)
-    .join(', ');
+  const watch = WATCHLIST.map(k => assets[k]
+    ? `- ${k.toUpperCase()}: $${fmt(assets[k].price)} (7d ${assets[k].change7d ?? '—'})`
+    : `- ${k.toUpperCase()}: sin precio`).join('\n');
 
   const accionablesActivos = keys.filter(k => ACCIONABLES.includes(k)).join(', ').toUpperCase();
 
-  // Orden de prioridad para la búsqueda: los accionables primero (siempre se
-  // rastrean y llevan análisis narrativo), luego el resto por valor de la
-  // posición. Antes esto era keys.slice(0, 6) sobre `keys`, que está ordenado
-  // ALFABÉTICAMENTE por diseño (para que el prompt sea cacheable) — la pista
-  // de "mayor peso" en realidad no tenía nada que ver con el peso. El
-  // 2026-08-26 eso dejó a VOO fuera del "top 6" solo por orden alfabético, el
-  // modelo gastó el presupuesto de búsquedas en IREN (poco líquido) y llegó
-  // sin cupo a NVDA/QQQ/VOO, que volvieron en $0 y abortaron la corrida.
-  const prioridad = [
-    ...ACCIONABLES.filter(k => keys.includes(k)),
-    ...keys.filter(k => !ACCIONABLES.includes(k))
-      .sort((a, b) => (positions[b]?.qty * (positions[b]?.costAvg || 0))
-                     - (positions[a]?.qty * (positions[a]?.costAvg || 0))),
-  ];
-
-  // La forma de la respuesta la impone ANALYSIS_SCHEMA, así que
-  // el prompt no lleva plantilla ni instrucciones de formato: solo el encargo.
+  // Precios y macro ya vienen verificados por código (market-data.js). El
+  // modelo NO busca nada: solo interpreta. Así no puede devolver un precio en
+  // 0 ni inventado, y la llamada cuesta una fracción (sin páginas web).
   return `Eres el analista financiero personal de Andres Tapiero. Hoy es ${today}.
 
-Busca en la web los precios ACTUALES de hoy de: ${tickersList}.
-La busqueda esta limitada a paginas de cotizacion directa (Yahoo Finance,
-CoinGecko), asi que ve directo a la pagina de cada ticker en vez de buscar
-noticias o comparativas.
-Busca tambien la TRM oficial de Colombia (USD/COP) de HOY en banrep.gov.co.
-Agrupa tickers en la misma busqueda cuando sea posible.
+Estos son los datos REALES de hoy, ya verificados. No los cambies ni busques otros.
 
-PORTAFOLIO ACTUAL (posiciones activas):
-${activeAssets}
+PORTAFOLIO:
+${filas}
 Cash disponible en Hapi: $${cash} USD
+
+WATCHLIST:
+${watch}
+
+MACRO:
+- TRM USD/COP: ${macro.usdcop ?? 'sin dato'}
+- Tasa FED: ${macro.fedrate ?? 'sin dato'}
+- Dominancia BTC: ${macro.btcDominance ?? 'sin dato'}
+- Fear & Greed: ${macro.fearGreed ?? 'sin dato'} ${macro.fearGreedLabel ?? ''}
 
 REGLAS DEL INVERSIONISTA:
 - DCA mensual: $50 BTC + $50 acciones (VOO/QQQ)
 - No comprar altcoins nuevas
 - No vender crypto con perdida
 - Prioridad: eliminar deuda de tarjeta antes de nuevas posiciones
-- Altcoins en HOLD permanente: solo precio, sin analisis narrativo
-- Analisis narrativo SOLO para los activos accionables: ${accionablesActivos}
+- Altcoins en HOLD permanente: sin analisis narrativo
 - Perfil: moderado-agresivo (volatilidad crypto aceptada, disciplina DCA)
 
-"assets" es una lista con EXACTAMENTE ${keys.length} elementos, uno por cada uno de estos
-tickers, sin anadir ni omitir ninguno. Pon el ticker en minusculas en el campo "ticker":
+"assets" es una lista con EXACTAMENTE ${keys.length} elementos, uno por ticker, en minusculas:
 ${keys.join(', ')}
-
-El campo "context" llevalo solo en los accionables (${accionablesActivos.toLowerCase() || 'ninguno'}); en el resto dejalo como cadena vacia.
-Los precios van como numero puro, sin simbolo de moneda ni separadores de miles.
-Usa solo ASCII en todos los textos.
-
-CRITICO SOBRE LOS PRECIOS:
-Cada precio debe salir de una busqueda web concreta de HOY. No estimes, no
-extrapoles y no uses lo que recuerdes.
-Si tras buscar no encuentras el precio de un activo, pon 0 en "price". Un cero
-se interpreta como "no encontrado" y se conserva el precio del mes pasado; un
-numero inventado corrompe la valoracion del portafolio entero.
-Busca en ESTE ORDEN, y si el presupuesto de busquedas se agota, que sea en los
-ultimos de la lista, nunca en los primeros: ${prioridad.join(', ').toUpperCase()}.
-Los primeros ${accionablesActivos ? accionablesActivos.split(', ').length : 0}
-(${accionablesActivos}) son el nucleo de la estrategia y llevan analisis
-narrativo: su precio NUNCA debe faltar.
-
-En "upcomingEvents" incluye los eventos de mercado de los PROXIMOS 60 dias que
-afecten a este portafolio: reuniones de la FED, reportes de resultados de las
-acciones que tengo, y hitos macro o cripto relevantes. Fechas reales en formato
-YYYY-MM-DD, nunca pasadas. Si no encuentras ninguno con fecha confirmada,
-devuelve una lista vacia en vez de inventar fechas.`;
+"context" solo en los accionables (${accionablesActivos.toLowerCase() || 'ninguno'}): 2 oraciones basadas en los
+datos de arriba. En el resto, cadena vacia.
+"watchlist" lleva un elemento por cada ticker de la watchlist.
+No cites precios, fechas ni eventos que no esten en estos datos.
+Usa solo ASCII en todos los textos.`;
 }
 
 // ─── CALCULAR SNAPSHOT DEL PORTAFOLIO ────────────────────────────────────────
@@ -742,6 +644,58 @@ function generateResumenHTML(snapshot, shell) {
 }
 
 // ─── MAIN ─────────────────────────────────────────────────────────────────────
+// `--prices-only`: guarda precios y macro del mes sin llamar a Anthropic.
+// Sirve para probar las fuentes desde el runner sin gastar saldo.
+const PRICES_ONLY = process.argv.includes('--prices-only');
+
+/** Macro del último reporte: respaldo de lo que hoy no se pueda consultar. */
+async function fetchPreviousMacro(supabase) {
+  const { data } = await supabase
+    .from('portfolio_history')
+    .select('portfolio_snapshot')
+    .eq('user_id', USER_ID)
+    .order('report_date', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data?.portfolio_snapshot?.macro ?? {};
+}
+
+/**
+ * Upsert del reporte del día y sus activos. Idempotente: la segunda llamada
+ * (con la narrativa) reescribe la primera (solo precios) sin duplicar.
+ */
+async function saveReport(supabase, reportDate, snapshot, assets, activeKeys) {
+  const { data: histRow, error: histErr } = await supabase
+    .from('portfolio_history')
+    .upsert(
+      { user_id: USER_ID, report_date: reportDate, portfolio_snapshot: snapshot },
+      { onConflict: 'user_id,report_date' }
+    )
+    .select('id')
+    .single();
+  if (histErr) throw new Error(`portfolio_history: ${histErr.message}`);
+
+  const assetRows = activeKeys
+    .filter(key => toNumber(assets[key]?.price) > 0)
+    .map(key => ({
+      report_id: histRow.id,
+      asset_key: key,
+      price:     String(assets[key].price),
+      price_num: toNumber(assets[key].price),
+      change_7d: assets[key].change7d || null,
+      signal:    assets[key].signal   || 'HOLD',
+      context:   assets[key].context  || null,
+    }));
+
+  const { error: assetsErr } = await supabase
+    .from('portfolio_assets')
+    .upsert(assetRows, { onConflict: 'report_id,asset_key' });
+  if (assetsErr) throw new Error(`portfolio_assets: ${assetsErr.message}`);
+
+  console.log(`✅ Reporte ${reportDate} guardado (id ${histRow.id}, ${assetRows.length} activos)`);
+  return histRow.id;
+}
+
 async function main() {
   console.log('\n🔍 Market Intelligence v3 — Iniciando análisis...');
   console.log(`📅 ${new Date().toLocaleString('es-CO')}\n`);
@@ -752,7 +706,6 @@ async function main() {
   const supabase  = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
     auth: { persistSession: false },
   });
-  const anthropic = new Anthropic();
 
   // 1. Cash actual desde portfolio_cash — el único almacén.
   // Antes se leía de portfolio_history.portfolio_snapshot.cash, que sólo
@@ -788,152 +741,99 @@ async function main() {
   if (!activeKeys.length) throw new Error('No hay posiciones abiertas que analizar');
   console.log(`   ${activeKeys.length} activos con posición abierta: ${activeKeys.join(', ').toUpperCase()}`);
 
-  // Datos del mes pasado: sirven para contrastar los precios nuevos y para
-  // arrastrar los de los activos que este mes no se consultan.
+  // Datos del mes pasado: contrastan los precios nuevos y cubren los que falten.
   const previousAssets = await fetchPreviousAssets(supabase);
   const previousPrices = pricesOf(previousAssets);
+  const previousMacro  = await fetchPreviousMacro(supabase);
 
-  // Solo se busca el precio de un subconjunto: acciones/ETFs y las cripto de
-  // mayor peso. Buscarlos todos costaba ~$1 por corrida y empujaba al modelo a
-  // inventar los que no podia verificar.
-  const priceKeys = derivePriceKeys(positions, previousPrices);
-  const arrastrados = activeKeys.filter(k => !priceKeys.includes(k));
-  console.log(`   se consultan ${priceKeys.length}: ${priceKeys.join(', ').toUpperCase()}`);
-  if (arrastrados.length) {
-    console.log(`   conservan el precio anterior ${arrastrados.length}: ${arrastrados.join(', ').toUpperCase()}`);
-  }
+  // 3. Precios y macro por código — gratis. Si esto falla, se aborta ANTES de
+  // gastar un centavo en Anthropic.
+  console.log('📈 Precios desde APIs públicas (CoinGecko, Yahoo, datos.gov.co)...');
+  const types = Object.fromEntries(activeKeys.map(k => [k, positions[k].type]));
+  for (const w of WATCHLIST) types[w] = 'etf';
+  const consultados = await fetchPrices([...activeKeys, ...WATCHLIST], types);
+  const faltan = activeKeys.filter(k => !consultados[k]);
+  console.log(`   ${activeKeys.length - faltan.length}/${activeKeys.length} precios frescos` +
+              (faltan.length ? ` · sin precio hoy (se arrastra el anterior): ${faltan.join(', ').toUpperCase()}` : ''));
 
-  // 3. Llamar Anthropic API con web_search
-  console.log('🌐 Consultando mercado en tiempo real...');
-  const response = await runAnalysis(anthropic, {
-    model:      MODEL,
-    // La primera corrida real gastó 15.413 tokens de salida con 18 activos:
-    // un 96% de los 16.000 que había antes. Al siguiente activo habría
-    // truncado. El margen no cuesta nada — sólo se paga lo que se genera.
-    max_tokens: 32000,
-    thinking:   { type: 'adaptive' },
-    output_config: {
-      // 'high' es el mínimo recomendado para trabajo donde importa acertar,
-      // pero esto es "traer 9 precios y resumir", no razonamiento complejo.
-      // 'medium' recorta el pensamiento (y su costo) sin tocar la parte que
-      // sí importa: el precio sigue viniendo de una búsqueda real, nunca
-      // inventado — eso lo garantiza el schema y sanityCheckPrices, no el effort.
-      effort: 'medium',
-      format: { type: 'json_schema', schema: ANALYSIS_SCHEMA },
-    },
-    // REVERTIDO el 2026-08-27: se probó web_fetch con URLs verificadas a mano,
-    // pero en la corrida real gastó 533.882 tokens de entrada (más del triple
-    // de lo que costaba esto) y no devolvió NINGÚN precio. La verificación
-    // manual usó WebFetch de Claude Code, que corre desde una infraestructura
-    // distinta a la del web_fetch de servidor de la API — muy probablemente
-    // Yahoo Finance bloquea el tráfico de datacenter de Anthropic aunque no
-    // bloqueó la prueba manual. No hay forma de volver a intentarlo sin
-    // gastar otra corrida real, así que se vuelve a lo único confirmado en
-    // producción: web_search restringido a dominios de cotización directa.
-    tools: [{
-      type: 'web_search_20260209', name: 'web_search',
-      max_uses: 9, allowed_domains: DOMINIOS_CONFIABLES,
-    }],
-    messages: [{ role: 'user', content: buildPrompt(positions, cash, priceKeys) }],
-  });
-
-  const u = response.usage;
-  console.log(`💸 tokens — entrada ${u.input_tokens} · salida ${u.output_tokens}` +
-              (u.cache_read_input_tokens ? ` · cache ${u.cache_read_input_tokens}` : ''));
-
-  // Se guarda ANTES de procesar: si algo falla después, la respuesta ya pagada
-  // queda como artifact del workflow para diagnosticar sin volver a pagar.
-  writeFileSync('analysis-raw.json', JSON.stringify(response, null, 2), 'utf8');
-
-  console.log('🧠 Procesando análisis...');
-  const analysisData = extractAnalysisJSON(response.content);
-  const consultados  = assetsFromList(analysisData.assets);
-  validateAssets(consultados, priceKeys);
-
-  // Descartar precios imposibles ANTES de calcular nada ni escribir en Supabase.
   sanityCheckPrices(consultados, previousPrices, positions);
 
-  // Fusion: se parte de lo del mes pasado y se pisa con lo consultado hoy, de
-  // modo que TODOS los activos tengan precio y el snapshot valore el
-  // portafolio completo, no solo el subconjunto consultado.
+  const accionablesConPrecio = ACCIONABLES.filter(k => activeKeys.includes(k) && consultados[k]?.price > 0);
+  if (!accionablesConPrecio.length) {
+    throw new Error('Ninguna fuente devolvió precio para BTC/VOO/QQQ/NVDA — se aborta sin llamar a la API.');
+  }
+
   const assets = {};
-  for (const key of activeKeys) {
+  for (const key of [...activeKeys, ...WATCHLIST]) {
     const nuevo  = consultados[key];
     const previo = previousAssets[key];
-    const precio = toNumber(nuevo?.price);
-
-    if (precio !== null && precio > 0) {
-      assets[key] = { ...nuevo, price: precio, refreshed: true };
+    if (nuevo?.price > 0) {
+      assets[key] = { price: nuevo.price, change7d: nuevo.change7d, refreshed: true,
+                      signal: previo?.signal, context: previo?.context };
     } else if (previo) {
-      assets[key] = {
-        price: previo.price, change7d: previo.change_7d,
-        signal: previo.signal, context: previo.context, refreshed: false,
-      };
+      assets[key] = { price: previo.price, change7d: previo.change_7d, refreshed: false,
+                      signal: previo.signal, context: previo.context };
     }
   }
 
-  const frescos = Object.values(assets).filter(a => a.refreshed).length;
-  console.log(`   ${frescos} precios frescos, ${Object.keys(assets).length - frescos} arrastrados`);
+  const macroHoy = await fetchMacro();
+  const macro = {
+    usdcop:         macroHoy.usdcop         ?? previousMacro.usdcop ?? null,
+    fedrate:        previousMacro.fedrate   ?? null,   // sin API gratuita fiable: se arrastra
+    btcDominance:   macroHoy.btcDominance   ?? previousMacro.btcDominance ?? null,
+    fearGreed:      macroHoy.fearGreed      ?? previousMacro.fearGreed ?? null,
+    fearGreedLabel: macroHoy.fearGreedLabel ?? previousMacro.fearGreedLabel ?? null,
+    narrative:      previousMacro.narrative ?? '',
+  };
+  console.log(`   TRM ${macro.usdcop ?? '—'} · F&G ${macro.fearGreed ?? '—'} · Dom. BTC ${macro.btcDominance ?? '—'}`);
 
-  // El resto del script (y el snapshot que se guarda) trabaja con el mapa.
-  analysisData.assets = assets;
-
-  // 4. Calcular snapshot del portafolio con los precios frescos
-  const snapshot = computeSnapshot(positions, analysisData, cash);
-  console.log(`   💰 Total: $${snapshot.total.toFixed(0)} · P&L: ${snapshot.pnl >= 0 ? '+' : ''}$${snapshot.pnl.toFixed(0)} (${snapshot.pnlPct >= 0 ? '+' : ''}${snapshot.pnlPct.toFixed(1)}%)`);
-
-  // 5. Guardar en Supabase
+  // 4. Guardar YA los datos del mes. Si la narrativa falla después, el
+  // reporte con precios reales queda guardado igual.
   const reportDate = new Date().toISOString().split('T')[0];
+  let analysisData = { assets, macro };
+  let snapshot = computeSnapshot(positions, analysisData, cash);
+  console.log(`   💰 Total: $${snapshot.total.toFixed(0)} · P&L: ${snapshot.pnl >= 0 ? '+' : ''}$${snapshot.pnl.toFixed(0)} (${snapshot.pnlPct >= 0 ? '+' : ''}${snapshot.pnlPct.toFixed(1)}%)`);
+  await saveReport(supabase, reportDate, snapshot, assets, activeKeys);
 
-  // 5a. portfolio_history (con snapshot completo incluyendo análisis)
-  // upsert, no insert: portfolio_history tiene UNIQUE(user_id, report_date),
-  // asi que relanzar el workflow el mismo dia fallaba por violacion de
-  // unicidad DESPUES de haber pagado la llamada a Anthropic. Ademas repara el
-  // estado si una corrida anterior murio entre este insert y el de assets.
-  const { data: histRow, error: histErr } = await supabase
-    .from('portfolio_history')
-    .upsert(
-      { user_id: USER_ID, report_date: reportDate, portfolio_snapshot: snapshot },
-      { onConflict: 'user_id,report_date' }
-    )
-    .select('id')
-    .single();
-  if (histErr) throw new Error(`portfolio_history: ${histErr.message}`);
-  console.log(`✅ portfolio_history guardado (id: ${histRow.id})`);
+  if (PRICES_ONLY) {
+    console.log('\n✅ Solo precios: reporte guardado sin llamar a la API de Anthropic.\n');
+    return;
+  }
 
-  // 5b. portfolio_assets (precio, señal, contexto por activo)
-  // El precio se guarda como número en price_num — es lo que lee la app.
-  // Un activo cuyo precio no sea parseable se DESCARTA: mejor quedarse sin
-  // precio ese mes que escribir uno corrupto en la fuente de verdad.
-  const parsedAssets = activeKeys
-    .map(key => ({ key, priceNum: toNumber(assets[key]?.price) }))
-    .filter(({ key, priceNum }) => {
-      if (assets[key]?.price === undefined) return false;
-      if (priceNum === null || priceNum <= 0) {
-        console.warn(`⚠️ Precio no parseable para ${key.toUpperCase()}: ${JSON.stringify(assets[key].price)} — se omite`);
-        return false;
-      }
-      return true;
-    });
+  // 5. Narrativa: el modelo interpreta datos ya verificados, sin búsquedas.
+  console.log('🧠 Redactando el análisis (sin búsquedas web)...');
+  const anthropic = new Anthropic();
+  const response = await runAnalysis(anthropic, {
+    model:      MODEL,
+    max_tokens: 16000,
+    thinking:   { type: 'adaptive' },
+    output_config: {
+      effort: 'medium',
+      format: { type: 'json_schema', schema: ANALYSIS_SCHEMA },
+    },
+    messages: [{ role: 'user', content: buildPrompt(positions, cash, activeKeys, assets, macro) }],
+  });
 
-  const assetRows = parsedAssets.map(({ key, priceNum }) => ({
-    report_id: histRow.id,
-    asset_key: key,
-    price:     String(assets[key].price),  // original, para auditoría
-    price_num: priceNum,                  // el que consume la app
-    change_7d: assets[key].change7d || null,
-    signal:    assets[key].signal   || 'HOLD',
-    context:   assets[key].context  || null,
-  }));
+  const u = response.usage;
+  console.log(`💸 tokens — entrada ${u.input_tokens} · salida ${u.output_tokens}`);
+  // Se guarda antes de procesar: si algo falla, la respuesta pagada queda
+  // como artifact del workflow.
+  writeFileSync('analysis-raw.json', JSON.stringify(response, null, 2), 'utf8');
 
-  // UNIQUE(report_id, asset_key): con upsert una segunda corrida reescribe en
-  // vez de fallar. Y si falla, se lanza: antes solo avisaba y el workflow
-  // terminaba en verde con un reporte sin activos.
-  const { error: assetsErr } = await supabase
-    .from('portfolio_assets')
-    .upsert(assetRows, { onConflict: 'report_id,asset_key' });
-  if (assetsErr) throw new Error(`portfolio_assets: ${assetsErr.message}`);
-  console.log(`✅ portfolio_assets: ${assetRows.length} activos guardados`);
+  const narrativa = extractAnalysisJSON(response.content);
+  const porTicker = assetsFromList(narrativa.assets);
+  validateAssets(porTicker, activeKeys);
+  for (const key of activeKeys) {
+    if (!assets[key] || !porTicker[key]) continue;
+    assets[key].signal  = porTicker[key].signal  || assets[key].signal;
+    assets[key].context = porTicker[key].context || '';
+  }
+  macro.narrative = narrativa.macroNarrative || macro.narrative;
+
+  analysisData = { ...narrativa, assets, macro };
+  snapshot = computeSnapshot(positions, analysisData, cash);
+  await saveReport(supabase, reportDate, snapshot, assets, activeKeys);
+  console.log('✅ Narrativa guardada');
 
   // 6. Regenerar tabs/resumen.html
   const resumenHTML = generateResumenHTML(snapshot, readFileSync('tabs/resumen.html', 'utf8'));
