@@ -6,6 +6,7 @@ describe('editBuyFields', () => {
     const { fields } = editBuyFields({ qty: 0.0402, price: 744.03, commission: 0, fecha: '2026-10-13' });
     expect(fields.numero_acciones).toBe(0.0402);
     expect(fields.inversion_monto).toBeCloseTo(29.9100, 3);
+    expect(editBuyFields({ qty: 0.04, price: 622.5, commission: 0.09, fecha: '2026-10-13' }).fields.inversion_monto).toBe(24.99);
     expect(fields.precio_entrada).toBeCloseTo(744.03, 6);
     expect(fields.comision).toBeNull();
     expect(fields.fecha).toBe('2026-10-13');

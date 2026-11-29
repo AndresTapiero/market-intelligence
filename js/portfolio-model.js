@@ -413,7 +413,7 @@ export function editBuyFields({ qty, price, commission = 0, fecha }) {
     return { error: 'La fecha no es válida.' };
   }
 
-  const total = q * p + c;
+  const total = Math.round((q * p + c) * 1e8) / 1e8;   // sin ruido de coma flotante
   return {
     fields: {
       fecha: String(fecha).slice(0, 10),

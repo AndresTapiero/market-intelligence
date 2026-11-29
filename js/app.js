@@ -827,7 +827,7 @@ class InvestmentApp {
       if (error) throw error;
 
       container.innerHTML = '';
-      this._buyRows = new Map((data || []).map(r => [r.id, r]));
+      this._buyRows = new Map((data || []).map(r => [String(r.id), r]));
 
       if (!data || !data.length) {
         container.innerHTML = '<div class="log-empty" style="padding:14px 0;text-align:center;font-size:11px">Sin compras registradas.</div>';
@@ -848,6 +848,7 @@ class InvestmentApp {
           ? fmtFecha(row.fecha)
           : '—';
         const monthKey = row.fecha ? row.fecha.substring(0, 7) : 'all';
+        const idAttr = String(row.id).replace(/["&<>]/g, '');
 
         const div = document.createElement('div');
         div.className = 'log-row';
@@ -858,7 +859,7 @@ class InvestmentApp {
           <div class="log-qty mono">+${qty % 1 === 0 ? qty.toLocaleString('en-US') : qty.toLocaleString('en-US', { maximumFractionDigits: 6 })}</div>
           <div class="log-price mono">$${price.toLocaleString('en-US', { minimumFractionDigits: price < 1 ? 4 : 2, maximumFractionDigits: price < 1 ? 6 : 2 })}</div>
           <div class="log-amount mono pos">$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-          <div style="display:flex;gap:2px"><button class="log-del-btn log-edit-btn" title="Editar" aria-label="Editar compra" onclick="window.openEditBuy(${row.id})">✏️</button><button class="log-del-btn" title="Eliminar" aria-label="Eliminar compra" onclick="window.deleteTransaction(${row.id})">🗑</button></div>
+          <div style="display:flex;gap:2px"><button class="log-del-btn log-edit-btn" data-id="${idAttr}" title="Editar" aria-label="Editar compra" onclick="window.openEditBuy(this.dataset.id)">✏️</button><button class="log-del-btn" data-id="${idAttr}" title="Eliminar" aria-label="Eliminar compra" onclick="window.deleteTransaction(this.dataset.id)">🗑</button></div>
         `;
         container.appendChild(div);
       });
@@ -880,17 +881,25 @@ class InvestmentApp {
 
   // === Edición de una compra ===
   openEditBuy(id) {
-    const row = this._buyRows?.get(id);
-    if (!row) return;
+    const row = this._buyRows?.get(String(id));
+    if (!row) {
+      this.uiManager.showError('No se encontró la compra. Recarga la bitácora e inténtalo de nuevo.');
+      return;
+    }
+    const modal = document.getElementById('editBuyModalOverlay');
+    if (!modal) {
+      this.uiManager.showError('Falta el formulario de edición: recarga la página (Cmd+Shift+R) para traer la versión nueva.');
+      return;
+    }
     const f = buyRowToForm(row);
-    this._editingBuyId = id;
+    this._editingBuyId = String(id);
     document.getElementById('editBuyTicker').textContent = String(row.ticker || '').toUpperCase();
     document.getElementById('editBuyDate').value = f.fecha;
     document.getElementById('editBuyQty').value = f.qty;
     document.getElementById('editBuyPrice').value = f.price;
     document.getElementById('editBuyCommission').value = f.commission || '';
     this.updateEditBuyPreview();
-    document.getElementById('editBuyModalOverlay').classList.add('show');
+    modal.classList.add('show');
   }
 
   closeEditBuyModal() {
@@ -909,7 +918,7 @@ class InvestmentApp {
   async submitEditBuy() {
     const id = this._editingBuyId;
     const row = this._buyRows?.get(id);
-    if (!row) return;
+    if (!row) { this.uiManager.showError('No se encontró la compra a editar.'); return; }
 
     const qty = parseFloat(document.getElementById('editBuyQty')?.value);
     const price = parseFloat(document.getElementById('editBuyPrice')?.value);
