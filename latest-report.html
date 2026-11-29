@@ -157,6 +157,30 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="editBuyModalOverlay" role="dialog" aria-labelledby="editBuyTitle" aria-modal="true" onclick="if(event.target===this)closeEditBuyModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title" id="editBuyTitle">✏️ Editar compra</div>
+      <button class="modal-close" onclick="closeEditBuyModal()" aria-label="Cerrar modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-field">
+        <label>Activo</label>
+        <div id="editBuyTicker" class="mono" style="font-weight:600"></div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px">Si el activo está mal, elimina la compra y regístrala de nuevo.</div>
+      </div>
+      <div class="modal-field"><label for="editBuyDate">Fecha</label><input type="date" id="editBuyDate"></div>
+      <div class="modal-field"><label for="editBuyQty">Cantidad</label><input type="number" id="editBuyQty" step="any" inputmode="decimal" oninput="window.updateEditBuyPreview()"></div>
+      <div class="modal-field"><label for="editBuyPrice">Precio por unidad (USD)</label><input type="number" id="editBuyPrice" step="any" inputmode="decimal" oninput="window.updateEditBuyPreview()"></div>
+      <div class="modal-field"><label for="editBuyCommission">Comisión (USD, opcional)</label><input type="number" id="editBuyCommission" step="any" inputmode="decimal" placeholder="0" oninput="window.updateEditBuyPreview()"></div>
+      <div class="buy-preview" style="display:block">
+        <div class="buy-preview-row" style="font-weight:600"><span>Total invertido</span><span class="mono num" id="editBuyTotal">$0.00</span></div>
+      </div>
+      <button class="modal-submit" id="editBuySubmit" onclick="window.submitEditBuy()">💾 Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="sellModalOverlay" role="dialog" aria-labelledby="sellModalTitle" aria-modal="true" onclick="if(event.target===this)closeSellModal()">
   <div class="modal-card">
     <div class="modal-header">

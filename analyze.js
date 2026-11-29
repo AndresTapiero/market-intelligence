@@ -829,7 +829,8 @@ async function main() {
 
   // 4. Guardar YA los datos del mes. Si la narrativa falla después, el
   // reporte con precios reales queda guardado igual.
-  const reportDate = new Date().toISOString().split('T')[0];
+  // Fecha de Colombia, no UTC: una corrida manual de noche caía en el día siguiente.
+  const reportDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
   let analysisData = { ...previousNarrativa, assets, macro };
   let snapshot = computeSnapshot(positions, analysisData, cash);
   console.log(`   💰 Total: $${snapshot.total.toFixed(0)} · P&L: ${snapshot.pnl >= 0 ? '+' : ''}$${snapshot.pnl.toFixed(0)} (${snapshot.pnlPct >= 0 ? '+' : ''}${snapshot.pnlPct.toFixed(1)}%)`);

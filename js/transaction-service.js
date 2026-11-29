@@ -4,6 +4,7 @@
  */
 
 import { TABLES } from './config.js';
+import { hoyLocal } from './dates.js';
 
 const CATEGORIAS_VALIDAS = ['core', 'satelite', 'legado'];
 const safeCategoria = c => CATEGORIAS_VALIDAS.includes(c) ? c : 'satelite';
@@ -28,7 +29,7 @@ export class TransactionService {
 
     const entry = {
       user_id: user.id,
-      fecha: date || new Date().toISOString().split('T')[0],
+      fecha: date || hoyLocal(),
       ticker: ticker.toUpperCase(),
       categoria,
       tipo,
@@ -57,6 +58,36 @@ export class TransactionService {
   }
 
   /**
+   * Corrige una compra ya registrada. Requiere una política UPDATE en
+   * inv_journal; sin ella Supabase no da error, simplemente no actualiza
+   * ninguna fila, así que se comprueba que volvió el registro:
+   *   CREATE POLICY "own journal update" ON inv_journal
+   *     FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+   */
+  async updateBuy(id, fields) {
+    const user = this.authService.getCurrentUser();
+    if (!user) throw new Error('No autenticado');
+
+    try {
+      const { data, error } = await this.supabase
+        .from(TABLES.JOURNAL)
+        .update(fields)
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .select();
+
+      if (error) throw error;
+      if (!data?.length) {
+        throw new Error('No se guardó el cambio: falta el permiso UPDATE de inv_journal en Supabase.');
+      }
+      return { success: true, data: data[0] };
+    } catch (err) {
+      console.warn('⚠️ Error editando compra:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  /**
    * Registra una venta
    */
   async recordSale(ticker, quantity, price, reason = 'Otro', observations = null, date = null, commission = 0, costAvg = 0, pnlPct = null) {
@@ -68,7 +99,7 @@ export class TransactionService {
 
     const entry = {
       user_id: user.id,
-      fecha: date || new Date().toISOString().split('T')[0],
+      fecha: date || hoyLocal(),
       ticker: ticker.toUpperCase(),
       categoria: safeCategoria('satelite'),
       inversion_monto: montoBruto,
@@ -76,7 +107,7 @@ export class TransactionService {
       precio_entrada: costAvg || 0,
       precio_salida: price,
       ganancia_perdida_pct: pnlPct !== null ? parseFloat(pnlPct.toFixed(2)) : null,
-      fecha_venta: date || new Date().toISOString().split('T')[0],
+      fecha_venta: date || hoyLocal(),
       razon_venta: reason || null,
       comision: commission > 0 ? commission : null,
       monto_neto: montoNeto,

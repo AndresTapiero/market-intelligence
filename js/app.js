@@ -6,13 +6,14 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, checkTradePrice } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, checkTradePrice, editBuyFields, buyRowToForm } from './portfolio-model.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
 import { TransactionService } from './transaction-service.js';
 import { CashService } from './cash-service.js';
 import { UIManager } from './ui-manager.js';
+import { hoyLocal, fmtFecha } from './dates.js';
 
 // Los globals arrancan vacíos y se pueblan en afterLogin(), cuando ya hay
 // sesión y se puede leer portfolio_baseline. Antes se poblaban aquí mismo,
@@ -224,7 +225,7 @@ class InvestmentApp {
             key: r.ticker.toLowerCase(), ticker: r.ticker,
             qty, price, costAvg, gross, commission: comm, net, pnl, pnlPct,
             date: r.fecha_venta
-              ? new Date(r.fecha_venta).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' })
+              ? fmtFecha(r.fecha_venta)
               : '—',
             reason: r.razon_venta || ''
           };
@@ -403,7 +404,7 @@ class InvestmentApp {
         const total = r.portfolio_snapshot?.total;
         if (total && r.report_date)
           points.push({ date: r.report_date, total: parseFloat(total),
-            label: new Date(r.report_date).toLocaleDateString('es-CO',{ month:'short', year:'2-digit' }) });
+            label: fmtFecha(r.report_date, { month:'short', year:'2-digit' }) });
       });
 
       // ── 2. Valor actual en tiempo real ─────────────────────────────────────
@@ -422,7 +423,7 @@ class InvestmentApp {
 
       if (currentTotal > 0) {
         const lastDate = points.length ? points[points.length-1].date : null;
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = hoyLocal();
         if (lastDate === todayStr) {
           points[points.length-1].total = currentTotal; points[points.length-1].isToday = true;
         } else {
@@ -818,7 +819,7 @@ class InvestmentApp {
 
       const { data, error } = await this.supabase
         .from('inv_journal')
-        .select('id, ticker, numero_acciones, precio_entrada, inversion_monto, fecha')
+        .select('id, ticker, numero_acciones, precio_entrada, inversion_monto, comision, fecha')
         .eq('user_id', user.id)
         .is('fecha_venta', null)
         .order('fecha', { ascending: false });
@@ -826,6 +827,7 @@ class InvestmentApp {
       if (error) throw error;
 
       container.innerHTML = '';
+      this._buyRows = new Map((data || []).map(r => [r.id, r]));
 
       if (!data || !data.length) {
         container.innerHTML = '<div class="log-empty" style="padding:14px 0;text-align:center;font-size:11px">Sin compras registradas.</div>';
@@ -843,7 +845,7 @@ class InvestmentApp {
         const price = parseFloat(row.precio_entrada) || 0;
         const amount = parseFloat(row.inversion_monto) || qty * price;
         const dateStr = row.fecha
-          ? new Date(row.fecha).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
+          ? fmtFecha(row.fecha)
           : '—';
         const monthKey = row.fecha ? row.fecha.substring(0, 7) : 'all';
 
@@ -856,7 +858,7 @@ class InvestmentApp {
           <div class="log-qty mono">+${qty % 1 === 0 ? qty.toLocaleString('en-US') : qty.toLocaleString('en-US', { maximumFractionDigits: 6 })}</div>
           <div class="log-price mono">$${price.toLocaleString('en-US', { minimumFractionDigits: price < 1 ? 4 : 2, maximumFractionDigits: price < 1 ? 6 : 2 })}</div>
           <div class="log-amount mono pos">$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-          <div><button class="log-del-btn" title="Eliminar" onclick="window.deleteTransaction(${row.id})">🗑</button></div>
+          <div style="display:flex;gap:2px"><button class="log-del-btn log-edit-btn" title="Editar" aria-label="Editar compra" onclick="window.openEditBuy(${row.id})">✏️</button><button class="log-del-btn" title="Eliminar" aria-label="Eliminar compra" onclick="window.deleteTransaction(${row.id})">🗑</button></div>
         `;
         container.appendChild(div);
       });
@@ -874,6 +876,59 @@ class InvestmentApp {
       const container2 = document.getElementById('logScroll');
       if (container2) container2.innerHTML = '<div class="log-empty" style="color:var(--red);padding:14px 0;text-align:center;font-size:11px">Error al cargar bitácora.</div>';
     }
+  }
+
+  // === Edición de una compra ===
+  openEditBuy(id) {
+    const row = this._buyRows?.get(id);
+    if (!row) return;
+    const f = buyRowToForm(row);
+    this._editingBuyId = id;
+    document.getElementById('editBuyTicker').textContent = String(row.ticker || '').toUpperCase();
+    document.getElementById('editBuyDate').value = f.fecha;
+    document.getElementById('editBuyQty').value = f.qty;
+    document.getElementById('editBuyPrice').value = f.price;
+    document.getElementById('editBuyCommission').value = f.commission || '';
+    this.updateEditBuyPreview();
+    document.getElementById('editBuyModalOverlay').classList.add('show');
+  }
+
+  closeEditBuyModal() {
+    document.getElementById('editBuyModalOverlay')?.classList.remove('show');
+    this._editingBuyId = null;
+  }
+
+  updateEditBuyPreview() {
+    const q = parseFloat(document.getElementById('editBuyQty')?.value) || 0;
+    const p = parseFloat(document.getElementById('editBuyPrice')?.value) || 0;
+    const c = parseFloat(document.getElementById('editBuyCommission')?.value) || 0;
+    const el = document.getElementById('editBuyTotal');
+    if (el) el.textContent = '$' + (q * p + c).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  async submitEditBuy() {
+    const id = this._editingBuyId;
+    const row = this._buyRows?.get(id);
+    if (!row) return;
+
+    const qty = parseFloat(document.getElementById('editBuyQty')?.value);
+    const price = parseFloat(document.getElementById('editBuyPrice')?.value);
+    const commission = parseFloat(document.getElementById('editBuyCommission')?.value) || 0;
+    const fecha = document.getElementById('editBuyDate')?.value;
+
+    const { fields, error } = editBuyFields({ qty, price, commission, fecha });
+    if (error) { this.uiManager.showError(error); return; }
+
+    if (!this._confirmarPrecio(String(row.ticker).toLowerCase(), qty, price)) return;
+
+    this.uiManager.setButtonLoading('#editBuySubmit', true);
+    const result = await this.transactionService.updateBuy(id, fields);
+    this.uiManager.setButtonLoading('#editBuySubmit', false);
+
+    if (!result.success) { this.uiManager.showError(result.error); return; }
+
+    this.closeEditBuyModal();
+    await this._syncPortfolioFromSupabase();
   }
 
   /**
@@ -1028,7 +1083,7 @@ class InvestmentApp {
       const qty = parseFloat(document.getElementById('buyQty')?.value) || 0;
       const price = parseFloat(document.getElementById('buyPrice')?.value) || 0;
       const commission = parseFloat(document.getElementById('buyCommission')?.value) || 0;
-      const date = document.getElementById('buyDate')?.value || new Date().toISOString().split('T')[0];
+      const date = document.getElementById('buyDate')?.value || hoyLocal();
       const fundamento = document.getElementById('buyFundamento')?.value.trim() || null;
       const targetPrice = parseFloat(document.getElementById('buyTargetPrice')?.value) || null;
       const newType = document.getElementById('buyNewType')?.value || 'crypto';
@@ -1076,7 +1131,7 @@ class InvestmentApp {
       const key = document.getElementById('sellAssetSelect')?.value;
       const qty = parseFloat(document.getElementById('sellQty')?.value) || 0;
       const price = parseFloat(document.getElementById('sellPrice')?.value) || 0;
-      const date = document.getElementById('sellDate')?.value || new Date().toISOString().split('T')[0];
+      const date = document.getElementById('sellDate')?.value || hoyLocal();
       const reason = document.getElementById('sellReason')?.value || 'Otro';
       const observations = document.getElementById('sellObservations')?.value.trim() || null;
 
@@ -1395,6 +1450,10 @@ window.updateSellPreview = () => app.updateSellPreview();
 window.updateSellQtyButtons = () => app.updateSellQtyButtons();
 window.setSellQuantityType = (type) => app.setSellQuantityType(type);
 window.submitBuy = () => app.submitBuy();
+window.openEditBuy = id => app.openEditBuy(id);
+window.closeEditBuyModal = () => app.closeEditBuyModal();
+window.submitEditBuy = () => app.submitEditBuy();
+window.updateEditBuyPreview = () => app.updateEditBuyPreview();
 window.submitSale = () => app.submitSale();
 window.refreshPortfolio = () => app.refreshPortfolio();
 window.deleteTransaction = (id) => app.deleteTransaction(id);

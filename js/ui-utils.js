@@ -374,7 +374,8 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // Set today's date in buy/sell modals
-  var today = new Date().toISOString().split('T')[0];
+  var _d = new Date();
+  var today = _d.getFullYear() + '-' + String(_d.getMonth() + 1).padStart(2, '0') + '-' + String(_d.getDate()).padStart(2, '0');
   var buyDateEl = document.getElementById('buyDate');
   var sellDateEl = document.getElementById('sellDate');
   if (buyDateEl) buyDateEl.value = today;

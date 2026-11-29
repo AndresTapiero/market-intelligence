@@ -3,6 +3,8 @@
  * Responsabilidad única: gestionar UI (modales, botones, estado)
  */
 
+import { hoyLocal } from './dates.js';
+
 export class UIManager {
   constructor(authService) {
     this.authService = authService;
@@ -55,7 +57,7 @@ export class UIManager {
     if (newTickerField) newTickerField.style.display = 'none';
     const newTicker = document.getElementById('buyNewTicker');
     if (newTicker) newTicker.value = '';
-    const today = new Date().toISOString().split('T')[0];
+    const today = hoyLocal();
     const buyDateEl = document.getElementById('buyDate');
     if (buyDateEl && !buyDateEl.value) buyDateEl.value = today;
     modal.classList.add('show');
@@ -85,7 +87,7 @@ export class UIManager {
     document.getElementById('sellObservations').value = '';
     document.getElementById('sellPreview').style.display = 'none';
     document.getElementById('sellQtyHint').textContent = '';
-    const today = new Date().toISOString().split('T')[0];
+    const today = hoyLocal();
     const sellDateEl = document.getElementById('sellDate');
     if (sellDateEl) sellDateEl.value = today;
     modal.classList.add('show');

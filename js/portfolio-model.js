@@ -3,6 +3,8 @@
 // Sin DOM, sin `window`, sin Supabase: todo entra por parámetros y sale por
 // el valor de retorno. Esa es la razón de existir del archivo — es lo que
 // hace el proyecto testeable.
+
+import { parseFechaLocal } from './dates.js';
 //
 // Antes el bucle "recorrer ASSET_DATA, cruzar con EXISTING_ASSETS y acumular
 // valor y coste por categoría" estaba reescrito, con variaciones sutiles, en
@@ -211,7 +213,7 @@ export function dcaStatus(journal, hoy = new Date(), targets = DCA_TARGETS) {
 
   const delMes = (journal ?? []).filter(row => {
     if (row.fecha_venta) return false;            // las ventas no cuentan como DCA
-    const f = new Date(row.fecha);
+    const f = parseFechaLocal(row.fecha);
     return !Number.isNaN(+f) && f >= desde && f <= hoy;
   });
 
@@ -389,4 +391,50 @@ export function checkTradePrice({ price, qty, refPrice, type }) {
     mensaje: `El precio ${fmt(price)} está ${pct}% ${desvio > 0 ? 'por encima' : 'por debajo'} ` +
              `del último precio conocido (${fmt(refPrice)}). ¿Es correcto?`,
   };
+}
+
+// ─── EDICIÓN DE UNA COMPRA ────────────────────────────────────────────────────
+/**
+ * Campos de inv_journal para una compra editada. Misma regla que recordBuy:
+ * el costo total es cantidad × precio + comisión y precio_entrada es el precio
+ * EFECTIVO (total / cantidad), que es lo que usa el costo promedio.
+ * Devuelve { fields } o { error }.
+ */
+export function editBuyFields({ qty, price, commission = 0, fecha }) {
+  const q = Number(qty);
+  const p = Number(price);
+  const c = Number(commission) || 0;
+  if (!(q > 0) || !(p > 0)) return { error: 'La cantidad y el precio deben ser mayores que cero.' };
+  if (c < 0) return { error: 'La comisión no puede ser negativa.' };
+
+  const f = parseFechaLocal(fecha);
+  const [y, m, d] = String(fecha ?? '').split('-').map(Number);
+  if (Number.isNaN(+f) || f.getFullYear() !== y || f.getMonth() + 1 !== m || f.getDate() !== d) {
+    return { error: 'La fecha no es válida.' };
+  }
+
+  const total = q * p + c;
+  return {
+    fields: {
+      fecha: String(fecha).slice(0, 10),
+      numero_acciones: q,
+      precio_entrada: total / q,
+      inversion_monto: total,
+      comision: c > 0 ? c : null,
+    },
+  };
+}
+
+/** Fila de inv_journal → valores del formulario de edición (inversa de editBuyFields). */
+export function buyRowToForm(row) {
+  const qty = parseFloat(row?.numero_acciones) || 0;
+  const monto = parseFloat(row?.inversion_monto);
+  const commission = parseFloat(row?.comision) || 0;
+  const entrada = parseFloat(row?.precio_entrada) || 0;
+  // Sin comisión, precio_entrada ya ES el precio digitado. Derivarlo del monto
+  // (redondeado a centavos) daría 744.029851 donde se escribió 744.03.
+  const price = commission === 0 && entrada > 0
+    ? entrada
+    : qty > 0 && Number.isFinite(monto) ? (monto - commission) / qty : entrada;
+  return { fecha: String(row?.fecha ?? '').slice(0, 10), qty, price: +price.toFixed(6), commission };
 }
