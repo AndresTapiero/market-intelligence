@@ -386,11 +386,50 @@ export function checkTradePrice({ price, qty, refPrice, type }) {
                `cantidad ${qty}, y el activo cotiza cerca de ${fmt(refPrice)}. ¿Registrar así de todos modos?`,
     };
   }
+  // 59.330 con punto de miles lo lee el campo numérico como 59.33. Es el error
+  // más probable cuando el precio queda ~1000 veces por debajo del real.
+  if (Math.abs(price * 1000 / refPrice - 1) <= limite) {
+    return {
+      tipo: 'miles', desvio, sugerido: price * 1000,
+      mensaje: `El precio ${fmt(price)} es unas 1000 veces menor que el del activo (${fmt(refPrice)}). ` +
+               `¿Quisiste escribir ${fmt(price * 1000)}? El punto de miles se lee como decimal.`,
+    };
+  }
   return {
     tipo: 'lejos', desvio,
     mensaje: `El precio ${fmt(price)} está ${pct}% ${desvio > 0 ? 'por encima' : 'por debajo'} ` +
              `del último precio conocido (${fmt(refPrice)}). ¿Es correcto?`,
   };
+}
+
+/**
+ * Compras YA guardadas cuyo precio es de otro orden de magnitud que el del
+ * activo (más de 8 veces arriba o abajo). Banda ancha a propósito: una compra
+ * legítima puede estar muy lejos del precio de hoy (IREN a $46 cotiza a $13.6,
+ * 3.4×), y avisar de eso sería ruido. Lo que se busca es $59.33 en vez de
+ * $59,330, no una compra que salió mal.
+ *
+ * @param {Array}    filas      filas de inv_journal (solo compras)
+ * @param {Function} precioDe   ticker en minúscula → último precio conocido
+ */
+export function comprasSospechosas(filas, precioDe) {
+  const salida = [];
+  for (const f of filas ?? []) {
+    const precio = parseFloat(f.precio_entrada);
+    const qty = parseFloat(f.numero_acciones);
+    const ref = Number(precioDe(String(f.ticker ?? '').toLowerCase()));
+    if (!(precio > 0) || !(ref > 0)) continue;
+
+    const razon = precio / ref;
+    if (razon <= 8 && razon >= 1 / 8) continue;
+
+    let sugerido = null, motivo = 'lejos';
+    if (qty > 0 && Math.abs(qty / ref - 1) <= 0.6) { motivo = 'invertido'; }
+    else if (Math.abs(precio * 1000 / ref - 1) <= 0.6) { motivo = 'miles'; sugerido = precio * 1000; }
+
+    salida.push({ id: f.id, ticker: String(f.ticker).toUpperCase(), fecha: f.fecha, precio, qty, ref, motivo, sugerido });
+  }
+  return salida;
 }
 
 // ─── EDICIÓN DE UNA COMPRA ────────────────────────────────────────────────────

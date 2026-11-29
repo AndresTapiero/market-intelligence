@@ -6,7 +6,7 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, checkTradePrice, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
@@ -874,6 +874,8 @@ class InvestmentApp {
         container.appendChild(div);
       });
 
+      this._renderCompraAlertas();
+
       // Apply current month filter
       const filterEl = document.getElementById('logMonthFilter');
       if (filterEl && typeof window.filterLogByMonth === 'function') {
@@ -890,19 +892,19 @@ class InvestmentApp {
   }
 
   // === Edición de una compra ===
-  openEditBuy(id) {
+  openEditBuy(id, precioSugerido) {
     // alert(), no un toast: si esto falla el usuario no ve nada más, y un
     // toast que no se pinta (o que dura un segundo) es indistinguible de
     // "el botón no hace nada".
     try {
-      this._abrirEditorDeCompra(id);
+      this._abrirEditorDeCompra(id, precioSugerido);
     } catch (err) {
       console.error('Editar compra:', err);
       window.alert('No se pudo abrir el editor de la compra.\n\n' + (err?.message || err));
     }
   }
 
-  _abrirEditorDeCompra(id) {
+  _abrirEditorDeCompra(id, precioSugerido) {
     const row = this._buyRows?.get(String(id));
     if (!row) {
       throw new Error('No se encontró la compra (id ' + id + ') en la lista cargada. Recarga la bitácora con el botón ↺.');
@@ -916,7 +918,7 @@ class InvestmentApp {
     document.getElementById('editBuyTicker').textContent = String(row.ticker || '').toUpperCase();
     document.getElementById('editBuyDate').value = f.fecha;
     document.getElementById('editBuyQty').value = f.qty;
-    document.getElementById('editBuyPrice').value = f.price;
+    document.getElementById('editBuyPrice').value = precioSugerido ? +Number(precioSugerido).toFixed(6) : f.price;
     document.getElementById('editBuyCommission').value = f.commission || '';
     this.updateEditBuyPreview();
     modal.classList.add('show');
@@ -955,10 +957,18 @@ class InvestmentApp {
     const commission = parseFloat(document.getElementById('editBuyCommission')?.value) || 0;
     const fecha = document.getElementById('editBuyDate')?.value;
 
-    const { fields, error } = editBuyFields({ qty, price, commission, fecha });
-    if (error) { this.uiManager.showError(error); return; }
+    const validado = editBuyFields({ qty, price, commission, fecha });
+    if (validado.error) { this.uiManager.showError(validado.error); return; }
 
-    if (!this._confirmarPrecio(String(row.ticker).toLowerCase(), qty, price)) return;
+    // Editar solo la fecha de una compra vieja no debe pedir confirmar un
+    // precio que no se tocó (IREN a $46 hoy cotiza a $13.6, y es legítimo).
+    let fields = validado.fields;
+    const precioOriginal = buyRowToForm(row).price;
+    if (Math.abs(price - precioOriginal) > 1e-9) {
+      const precioOk = this._confirmarPrecio(String(row.ticker).toLowerCase(), qty, price);
+      if (precioOk === null) return;
+      if (precioOk !== price) fields = editBuyFields({ qty, price: precioOk, commission, fecha }).fields;
+    }
 
     this.uiManager.setButtonLoading('#editBuySubmit', true);
     const result = await this.transactionService.updateBuy(id, fields);
@@ -1120,7 +1130,7 @@ class InvestmentApp {
     try {
       const key = window.getSelectedAssetKey?.();
       const qty = parseFloat(document.getElementById('buyQty')?.value) || 0;
-      const price = parseFloat(document.getElementById('buyPrice')?.value) || 0;
+      let price = parseFloat(document.getElementById('buyPrice')?.value) || 0;
       const commission = parseFloat(document.getElementById('buyCommission')?.value) || 0;
       const date = document.getElementById('buyDate')?.value || hoyLocal();
       const fundamento = document.getElementById('buyFundamento')?.value.trim() || null;
@@ -1132,7 +1142,9 @@ class InvestmentApp {
         return;
       }
 
-      if (!this._confirmarPrecio(key, qty, price)) return;
+      const precioOk = this._confirmarPrecio(key, qty, price);
+      if (precioOk === null) return;
+      price = precioOk;
 
       this.uiManager.setButtonLoading('#buyModalOverlay .modal-submit', true);
 
@@ -1155,6 +1167,10 @@ class InvestmentApp {
   }
 
   /** Pide confirmación si el precio digitado se aleja del último conocido del activo. */
+  /**
+   * Devuelve el precio a usar, o null si el usuario cancela. Si el precio
+   * parece un punto de miles mal leído, ofrece el corregido.
+   */
   _confirmarPrecio(key, qty, price) {
     const meta = (window.ASSET_DATA || []).find(a => a.ticker?.toLowerCase() === String(key).toLowerCase());
     const alerta = checkTradePrice({
@@ -1162,14 +1178,61 @@ class InvestmentApp {
       refPrice: Number(meta?.price),
       type: window.EXISTING_ASSETS?.[key]?.type ?? meta?.type,
     });
-    return alerta ? window.confirm(alerta.mensaje) : true;
+    if (!alerta) return price;
+
+    if (alerta.sugerido) {
+      const usar = '$' + alerta.sugerido.toLocaleString('en-US', { maximumFractionDigits: 6 });
+      if (window.confirm(alerta.mensaje + '\n\nAceptar = usar ' + usar + '\nCancelar = no usarlo')) return alerta.sugerido;
+      return window.confirm('¿Registrar entonces $' + price + ' tal cual?') ? price : null;
+    }
+    return window.confirm(alerta.mensaje) ? price : null;
+  }
+
+  _precioDeActivo(ticker) {
+    const meta = (window.ASSET_DATA || []).find(a => a.ticker?.toLowerCase() === ticker);
+    return Number(meta?.price);
+  }
+
+  /** Avisa de compras guardadas con un precio de otro orden de magnitud. */
+  _renderCompraAlertas() {
+    const cont = document.getElementById('alertaCompras');
+    if (!cont) return;
+    const lista = comprasSospechosas([...(this._buyRows?.values() ?? [])], t => this._precioDeActivo(t));
+    if (!lista.length) { cont.hidden = true; cont.textContent = ''; return; }
+
+    const usd = v => '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 6 : 2 });
+    cont.hidden = false;
+    cont.innerHTML = '';
+    const titulo = document.createElement('div');
+    titulo.className = 'alerta-compras-titulo';
+    titulo.textContent = lista.length === 1 ? '1 compra con un precio que no cuadra' : lista.length + ' compras con un precio que no cuadra';
+    cont.appendChild(titulo);
+
+    for (const c of lista) {
+      const fila = document.createElement('div');
+      fila.className = 'alerta-compras-fila';
+      const texto = document.createElement('span');
+      const queda = c.motivo === 'invertido' ? 'cantidad y precio parecen invertidos'
+                  : c.motivo === 'miles' ? 'parece un punto de miles mal leído'
+                  : 'es de otro orden de magnitud';
+      texto.textContent = `${c.ticker} · ${fmtFecha(c.fecha)} · ${usd(c.precio)} (hoy cotiza ~${usd(c.ref)}): ${queda}.`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'alerta-compras-btn';
+      btn.dataset.id = c.id;
+      if (c.sugerido) btn.dataset.sugerido = c.sugerido;
+      btn.textContent = c.sugerido ? 'Corregir a ' + usd(c.sugerido) : 'Revisar';
+      btn.onclick = () => window.openEditBuy(btn.dataset.id, btn.dataset.sugerido);
+      fila.append(texto, btn);
+      cont.appendChild(fila);
+    }
   }
 
   async submitSale() {
     try {
       const key = document.getElementById('sellAssetSelect')?.value;
       const qty = parseFloat(document.getElementById('sellQty')?.value) || 0;
-      const price = parseFloat(document.getElementById('sellPrice')?.value) || 0;
+      let price = parseFloat(document.getElementById('sellPrice')?.value) || 0;
       const date = document.getElementById('sellDate')?.value || hoyLocal();
       const reason = document.getElementById('sellReason')?.value || 'Otro';
       const observations = document.getElementById('sellObservations')?.value.trim() || null;
@@ -1179,7 +1242,9 @@ class InvestmentApp {
         return;
       }
 
-      if (!this._confirmarPrecio(key, qty, price)) return;
+      const precioOk = this._confirmarPrecio(key, qty, price);
+      if (precioOk === null) return;
+      price = precioOk;
 
       const asset = window.EXISTING_ASSETS?.[key];
       if (!asset || asset.qty < qty) {
@@ -1489,7 +1554,7 @@ window.updateSellPreview = () => app.updateSellPreview();
 window.updateSellQtyButtons = () => app.updateSellQtyButtons();
 window.setSellQuantityType = (type) => app.setSellQuantityType(type);
 window.submitBuy = () => app.submitBuy();
-window.openEditBuy = id => app.openEditBuy(id);
+window.openEditBuy = (id, precioSugerido) => app.openEditBuy(id, precioSugerido);
 window.closeEditBuyModal = () => app.closeEditBuyModal();
 window.submitEditBuy = () => app.submitEditBuy();
 window.updateEditBuyPreview = () => app.updateEditBuyPreview();
