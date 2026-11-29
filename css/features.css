@@ -205,3 +205,8 @@
   .month-row{grid-template-columns:6px 1fr}
   .month-row-nums{grid-column:2;text-align:left;margin-top:4px}
 }
+
+/* MODO DEMO */
+.demo-banner{position:fixed;left:0;right:0;bottom:0;z-index:300;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;background:var(--accent);color:#fff;font-size:12px;padding:8px 14px}
+.demo-banner[hidden]{display:none}
+.demo-banner a{color:#fff;text-decoration:underline;font-weight:600}

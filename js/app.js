@@ -42,9 +42,19 @@ class InvestmentApp {
    */
   async initialize() {
     try {
-      // Cargar SDK de Supabase
-      const { createClient } = window.supabase;
-      this.supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      // Modo demo (?demo=1): cliente en memoria con datos de ejemplo. El cliente
+      // real NO se crea, así que ninguna escritura puede llegar a Supabase.
+      if (new URLSearchParams(window.location.search).get('demo') === '1') {
+        const { crearClienteDemo } = await import('./demo-client.js');
+        this.supabase = crearClienteDemo();
+        window.MODO_DEMO = true;
+        document.body.classList.add('modo-demo');
+        const banner = document.getElementById('demo-banner');
+        if (banner) banner.hidden = false;
+      } else {
+        const { createClient } = window.supabase;
+        this.supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      }
 
       // Crear servicios (Dependency Injection)
       this.authService = new AuthService(this.supabase);
