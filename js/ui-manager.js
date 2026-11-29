@@ -18,13 +18,21 @@ export class UIManager {
     const statusEl = document.getElementById('authStatus');
     if (!statusEl) return;
 
+    // En celular #authStatus va oculto: el menú ⋯ lleva el correo y "Cerrar sesión".
+    const menuEstado = document.getElementById('authStatusMenu');
+    const menuLogout = document.getElementById('menuLogout');
+
     if (this.authService.isAuthenticated()) {
       const user = this.authService.getCurrentUser();
       statusEl.textContent = `👤 ${user.email}`;
       statusEl.style.cursor = 'pointer';
       statusEl.onclick = () => this.logout();
+      if (menuEstado) menuEstado.textContent = user.email;
+      if (menuLogout) menuLogout.hidden = false;
     } else {
       statusEl.textContent = '⚠️ No autenticado';
+      if (menuEstado) menuEstado.textContent = 'No autenticado';
+      if (menuLogout) menuLogout.hidden = true;
     }
   }
 
