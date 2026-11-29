@@ -27,6 +27,7 @@ export const COINGECKO_IDS = {
 };
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (market-intelligence)' };
+const RETRY_MS = process.env.VITEST ? 0 : 10000;
 
 async function getJSON(url, fetchImpl) {
   const res = await fetchImpl(url, { headers: UA, signal: AbortSignal.timeout(15000) });
@@ -83,12 +84,17 @@ async function fetchCrypto(tickers, fetchImpl) {
   const ids = Object.keys(idToTicker);
   if (!ids.length) return {};
   const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids.join(',')}&price_change_percentage=7d`;
-  try {
-    return parseCoinGeckoMarkets(await getJSON(url, fetchImpl), idToTicker);
-  } catch (err) {
-    console.warn(`⚠️ CoinGecko falló: ${err.message}`);
-    return {};
+  // Un solo pedido trae todas las cripto: si cae, caen todas. Se reintenta
+  // con espera (el plan gratuito responde 429 cuando se le pide rápido).
+  for (let intento = 1; intento <= 3; intento++) {
+    try {
+      return parseCoinGeckoMarkets(await getJSON(url, fetchImpl), idToTicker);
+    } catch (err) {
+      console.warn(`⚠️ CoinGecko falló (intento ${intento}/3): ${err.message}`);
+      if (intento < 3) await new Promise(r => setTimeout(r, RETRY_MS * intento));
+    }
   }
+  return {};
 }
 
 // Dos servidores de la misma API de Yahoo. Stooq se probó como respaldo pero

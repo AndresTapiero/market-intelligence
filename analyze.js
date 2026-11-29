@@ -109,7 +109,7 @@ function deriveKeys(positions) {
  * El schema es constante: no depende de los tickers del mes, así que el prefijo
  * de la petición se mantiene estable entre corridas.
  */
-const ANALYSIS_SCHEMA = (() => {
+export const ANALYSIS_SCHEMA = (() => {
   const assetSchema = {
     type: 'object', additionalProperties: false,
     properties: {
@@ -515,7 +515,7 @@ ${watch}
 
 MACRO:
 - TRM USD/COP: ${macro.usdcop ?? 'sin dato'}
-- Tasa FED: ${macro.fedrate ?? 'sin dato'}
+- Tasa FED: ${macro.fedrate ? `${macro.fedrate} (ultimo dato conocido, no verificado hoy)` : 'sin dato'}
 - Dominancia BTC: ${macro.btcDominance ?? 'sin dato'}
 - Fear & Greed: ${macro.fearGreed ?? 'sin dato'} ${macro.fearGreedLabel ?? ''}
 
@@ -644,6 +644,29 @@ function generateResumenHTML(snapshot, shell) {
 }
 
 // ─── MAIN ─────────────────────────────────────────────────────────────────────
+/**
+ * ¿Hay suficientes precios de HOY para que valga la pena guardar y pagar?
+ * Devuelve el motivo del rechazo, o null si alcanza. Exige los accionables
+ * frescos y al menos la mitad de cada clase (cripto / acciones-ETF): si una
+ * fuente entera cae —Yahoo bloqueando el runner, un 429 de CoinGecko— la
+ * corrida se detiene en vez de pagar un análisis sobre precios del mes pasado.
+ */
+export function checkCoverage(activeKeys, positions, precios) {
+  const fresco = k => precios[k]?.price > 0;
+  const faltanAcc = ACCIONABLES.filter(k => activeKeys.includes(k) && !fresco(k));
+  if (faltanAcc.length) return `Sin precio de hoy para ${faltanAcc.join(', ').toUpperCase()}`;
+
+  const clases = { cripto: k => positions[k]?.type === 'crypto', 'acciones/ETF': k => positions[k]?.type !== 'crypto' };
+  for (const [nombre, es] of Object.entries(clases)) {
+    const total = activeKeys.filter(es);
+    const ok = total.filter(fresco);
+    if (total.length && ok.length < total.length / 2) {
+      return `Solo ${ok.length}/${total.length} precios de ${nombre} hoy`;
+    }
+  }
+  return null;
+}
+
 // `--prices-only`: guarda precios y macro del mes sin llamar a Anthropic.
 // Sirve para probar las fuentes desde el runner sin gastar saldo.
 const PRICES_ONLY = process.argv.includes('--prices-only');
@@ -758,9 +781,9 @@ async function main() {
 
   sanityCheckPrices(consultados, previousPrices, positions);
 
-  const accionablesConPrecio = ACCIONABLES.filter(k => activeKeys.includes(k) && consultados[k]?.price > 0);
-  if (!accionablesConPrecio.length) {
-    throw new Error('Ninguna fuente devolvió precio para BTC/VOO/QQQ/NVDA — se aborta sin llamar a la API.');
+  const cobertura = checkCoverage(activeKeys, positions, consultados);
+  if (cobertura) {
+    throw new Error(`${cobertura} — se aborta sin guardar y sin llamar a la API.`);
   }
 
   const assets = {};
