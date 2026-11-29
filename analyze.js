@@ -671,16 +671,33 @@ export function checkCoverage(activeKeys, positions, precios) {
 // Sirve para probar las fuentes desde el runner sin gastar saldo.
 const PRICES_ONLY = process.argv.includes('--prices-only');
 
-/** Macro del último reporte: respaldo de lo que hoy no se pueda consultar. */
-async function fetchPreviousMacro(supabase) {
+const CAMPOS_NARRATIVA = ['analystOpinion', 'riskProfile', 'actions', 'newOpportunities', 'watchlist', 'upcomingEvents'];
+
+/**
+ * Del historial reciente saca (a) la macro más reciente y (b) la narrativa más
+ * reciente que NO esté vacía. Un reporte de "solo precios" o uno cuya
+ * redacción falló guarda esos campos vacíos; mirar solo el último reporte
+ * propagaría el vacío. Pura: la consulta va en fetchPreviousSnapshot.
+ */
+export function pickCarryOver(snapshots) {
+  const lista = (snapshots ?? []).filter(Boolean);
+  const macro = lista.map(s => s.macro).find(m => m && Object.keys(m).length) ?? {};
+  const conTexto = lista.find(s => typeof s.analystOpinion === 'string' && s.analystOpinion.trim());
+  const narrativa = conTexto
+    ? Object.fromEntries(CAMPOS_NARRATIVA.filter(k => conTexto[k] !== undefined).map(k => [k, conTexto[k]]))
+    : {};
+  return { macro, narrativa };
+}
+
+/** Macro y narrativa del historial: respaldo de lo que hoy no se pueda consultar o redactar. */
+async function fetchPreviousSnapshot(supabase) {
   const { data } = await supabase
     .from('portfolio_history')
     .select('portfolio_snapshot')
     .eq('user_id', USER_ID)
     .order('report_date', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data?.portfolio_snapshot?.macro ?? {};
+    .limit(6);
+  return pickCarryOver((data ?? []).map(r => r.portfolio_snapshot));
 }
 
 /**
@@ -767,7 +784,7 @@ async function main() {
   // Datos del mes pasado: contrastan los precios nuevos y cubren los que falten.
   const previousAssets = await fetchPreviousAssets(supabase);
   const previousPrices = pricesOf(previousAssets);
-  const previousMacro  = await fetchPreviousMacro(supabase);
+  const { macro: previousMacro, narrativa: previousNarrativa } = await fetchPreviousSnapshot(supabase);
 
   // 3. Precios y macro por código — gratis. Si esto falla, se aborta ANTES de
   // gastar un centavo en Anthropic.
@@ -813,7 +830,7 @@ async function main() {
   // 4. Guardar YA los datos del mes. Si la narrativa falla después, el
   // reporte con precios reales queda guardado igual.
   const reportDate = new Date().toISOString().split('T')[0];
-  let analysisData = { assets, macro };
+  let analysisData = { ...previousNarrativa, assets, macro };
   let snapshot = computeSnapshot(positions, analysisData, cash);
   console.log(`   💰 Total: $${snapshot.total.toFixed(0)} · P&L: ${snapshot.pnl >= 0 ? '+' : ''}$${snapshot.pnl.toFixed(0)} (${snapshot.pnlPct >= 0 ? '+' : ''}${snapshot.pnlPct.toFixed(1)}%)`);
   await saveReport(supabase, reportDate, snapshot, assets, activeKeys);

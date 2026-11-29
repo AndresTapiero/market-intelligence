@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkCoverage, ANALYSIS_SCHEMA } from '../analyze.js';
+import { checkCoverage, ANALYSIS_SCHEMA, pickCarryOver } from '../analyze.js';
 import { fetchPrices } from '../market-data.js';
 
 const positions = {
@@ -68,5 +68,27 @@ describe('ANALYSIS_SCHEMA', () => {
     const s = JSON.stringify(ANALYSIS_SCHEMA);
     expect(s).not.toContain('"price"');
     expect(s).not.toContain('"usdcop"');
+  });
+});
+
+describe('pickCarryOver', () => {
+  const lleno = { analystOpinion: 'Texto de octubre', riskProfile: 'Moderado', actions: [{ num: '01', text: 'x' }], newOpportunities: [], macro: { usdcop: 3000 } };
+  const vacio = { analystOpinion: '', actions: [], macro: { usdcop: 3498 } };
+
+  it('un reporte reciente sin texto no propaga el vacío: toma el último con narrativa', () => {
+    const { narrativa, macro } = pickCarryOver([vacio, lleno]);
+    expect(narrativa.analystOpinion).toBe('Texto de octubre');
+    expect(narrativa.actions).toHaveLength(1);
+    expect(macro.usdcop).toBe(3498);
+  });
+
+  it('sin ningún reporte con texto devuelve narrativa vacía, sin inventar', () => {
+    expect(pickCarryOver([vacio]).narrativa).toEqual({});
+    expect(pickCarryOver([]).narrativa).toEqual({});
+    expect(pickCarryOver(null).macro).toEqual({});
+  });
+
+  it('salta una macro vacía hacia atrás', () => {
+    expect(pickCarryOver([{ macro: {} }, lleno]).macro.usdcop).toBe(3000);
   });
 });
