@@ -13,6 +13,7 @@ const urlsToCache = [
   './css/layout.css',
   './css/components.css',
   './css/features.css',
+  './css/responsive.css',
   // Tabs
   './tabs/resumen.html',
   './tabs/activos.html',

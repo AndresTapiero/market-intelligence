@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hoyLocal, parseFechaLocal, fmtFecha } from '../js/dates.js';
+import { hoyLocal, parseFechaLocal, fmtFecha, fmtFechaCorta } from '../js/dates.js';
 import { dcaStatus } from '../js/portfolio-model.js';
 
 describe('fechas de calendario', () => {
@@ -34,5 +34,21 @@ describe('DCA y el día 1 del mes', () => {
   it('una compra del último día del mes anterior no cuenta', () => {
     const [btc] = dcaStatus([compra('2026-10-31')], hoy);
     expect(btc.invertido).toBe(0);
+  });
+});
+
+describe('fmtFechaCorta', () => {
+  const hoy = new Date(2026, 10, 28);
+  it('sin año si es de este año', () => {
+    expect(fmtFechaCorta('2026-11-27', hoy)).toBe('27 nov');
+  });
+  it('con año si es de otro', () => {
+    expect(fmtFechaCorta('2025-01-28', hoy)).toBe('28 ene 2025');
+  });
+  it('lee AAAA-MM-DD como día local, sin retroceder', () => {
+    expect(fmtFechaCorta('2026-10-01', hoy)).toBe('1 oct');
+  });
+  it('vacío si no es válida', () => {
+    expect(fmtFechaCorta(null, hoy)).toBe('');
   });
 });

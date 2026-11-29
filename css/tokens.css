@@ -1,13 +1,57 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* Tema oscuro por defecto; el claro se activa solo si el sistema lo pide. */
 :root{
+  color-scheme:dark;
   --bg:#0a0c10;--surface:#13161d;--surface2:#1a1e27;--border:#232838;--border-subtle:#1a1e2a;
-  --text:#eef0f7;--text-muted:#646b85;--text-dim:#9aa2bd;
+  --text:#eef0f7;--text-muted:#7d86a6;--text-dim:#a3abc6;
   --green:#00d9a3;--green-dim:rgba(0,217,163,0.1);
   --red:#ff5575;--red-dim:rgba(255,85,117,0.1);
   --yellow:#f5c842;--yellow-dim:rgba(245,200,66,0.1);
   --blue:#4d8fff;--blue-dim:rgba(77,143,255,0.1);
   --accent:#8b6dff;--accent-dim:rgba(139,109,255,0.12);
+  --accent-fill:#7a5af5;       /* fondo de botones con texto blanco (contraste AA) */
+  --on-accent:#fff;
   --orange:#ff9838;--orange-dim:rgba(255,152,56,0.1);
   --mono:'JetBrains Mono',monospace;--sans:'Inter',sans-serif;
   --r:14px;--r-sm:10px;--g:16px;--g-lg:20px;
+
+  /* Superficies que antes estaban fijas en oscuro */
+  --bar-bg:rgba(10,12,16,0.88);
+  --overlay:rgba(0,0,0,.6);
+  --shadow:0 8px 24px rgba(0,0,0,.4);
+  --chart-grid:rgba(255,255,255,0.06);
+  --chart-ref:rgba(255,255,255,0.28);
+  --chart-label:rgba(255,255,255,0.5);
+
+  /* Escala: tamaños de texto (mínimo 11 px), espaciado y control táctil */
+  --fs-xs:11px;--fs-sm:12px;--fs-md:14px;--fs-lg:18px;--fs-xl:24px;
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;
+  --tap:44px;                  /* alto mínimo de un control táctil */
+  --nav-h:0px;                 /* alto de la barra inferior (solo en móvil) */
+}
+
+@media (prefers-color-scheme: light){
+  :root{
+    color-scheme:light;
+    --bg:#f4f5fa;--surface:#ffffff;--surface2:#eceef6;--border:#dde1ee;--border-subtle:#e7eaf3;
+    --text:#12162a;--text-muted:#5a6280;--text-dim:#3d4562;
+    --green:#0a8a67;--green-dim:rgba(10,138,103,0.1);
+    --red:#d3304f;--red-dim:rgba(211,48,79,0.09);
+    --yellow:#a87800;--yellow-dim:rgba(168,120,0,0.1);
+    --blue:#2a66d9;--blue-dim:rgba(42,102,217,0.09);
+    --accent:#6a48e0;--accent-dim:rgba(106,72,224,0.1);
+    --accent-fill:#6a48e0;
+    --orange:#c4690d;--orange-dim:rgba(196,105,13,0.1);
+    --bar-bg:rgba(255,255,255,0.9);
+    --overlay:rgba(18,22,42,.45);
+    --shadow:0 8px 24px rgba(18,22,42,.14);
+    --chart-grid:rgba(18,22,42,0.08);
+    --chart-ref:rgba(18,22,42,0.32);
+    --chart-label:rgba(18,22,42,0.55);
+  }
+}
+
+@media (max-width: 768px){
+  :root{--nav-h:64px}
 }

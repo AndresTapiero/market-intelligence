@@ -59,23 +59,26 @@ window.filterLogByMonth = filterLogByMonth;
 // ---- PDF EXPORT ----
 function exportPDF() {
   var btn = document.querySelector('.pdf-btn');
-  btn.textContent = '⏳ Generando...';
+  var lbl = btn.querySelector('.btn-label') || btn;
+  var textoOriginal = lbl.textContent;
+  lbl.textContent = 'Generando...';
   var opt = {
     margin: 8,
     filename: (window.pdfFilename ? window.pdfFilename() : 'market-intelligence.pdf'),
     image: { type: 'jpeg', quality: 0.95 },
-    html2canvas: { scale: 2, backgroundColor: '#0a0c10', useCORS: true },
+    html2canvas: { scale: 2, backgroundColor: getComputedStyle(document.body).backgroundColor, useCORS: true },
     jsPDF: { unit: 'mm', format: 'a3', orientation: 'portrait' }
   };
   var el = document.body.cloneNode(true);
   var stickyClone = el.querySelector('.sticky-bar'); if (stickyClone) stickyClone.remove();
   var tabsNavClone = el.querySelector('.tabs-nav-wrap'); if (tabsNavClone) tabsNavClone.remove();
   el.style.paddingTop = '20px';
+  el.style.paddingBottom = '20px';
   el.querySelectorAll('.tab-panel').forEach(function(p) { p.style.display = 'block'; });
   el.querySelectorAll('.modal-overlay').forEach(function(m) { m.remove(); });
   html2pdf().set(opt).from(el).save()
-    .then(function() { btn.textContent = '⬇ PDF'; })
-    .catch(function() { btn.textContent = '⬇ PDF'; });
+    .then(function() { lbl.textContent = textoOriginal; })
+    .catch(function() { lbl.textContent = textoOriginal; });
 }
 window.exportPDF = exportPDF;
 
@@ -157,8 +160,16 @@ function measureStickyHeights() {
   var tabsWrap = document.querySelector('.tabs-nav-wrap');
   if (!stickyBar || !tabsWrap) return;
   var stickyH = stickyBar.offsetHeight;
-  tabsWrap.style.top = stickyH + 'px';
-  document.body.style.paddingTop = (stickyH + tabsWrap.offsetHeight + 16) + 'px';
+  if (window.matchMedia('(max-width: 768px)').matches) {
+    // Movil: pestañas en la barra inferior fija.
+    tabsWrap.style.top = '';
+    document.body.style.paddingTop = (stickyH + 14) + 'px';
+    document.body.style.paddingBottom = (tabsWrap.offsetHeight + 16) + 'px';
+  } else {
+    tabsWrap.style.top = stickyH + 'px';
+    document.body.style.paddingTop = (stickyH + tabsWrap.offsetHeight + 16) + 'px';
+    document.body.style.paddingBottom = '';
+  }
 }
 window.measureStickyHeights = measureStickyHeights;
 
@@ -256,7 +267,11 @@ async function loadPortfolioComposition() {
     }
 
     var snapshot = latestReport.portfolio_snapshot || {};
-    var date = new Date(latestReport.report_date).toLocaleDateString('es-CO', {
+    // AAAA-MM-DD como fecha local: new Date('2026-11-24') es medianoche UTC y
+    // en Colombia se mostraba como el 23.
+    var partes = /^(\d{4})-(\d{2})-(\d{2})/.exec(latestReport.report_date);
+    var fechaReporte = partes ? new Date(+partes[1], +partes[2] - 1, +partes[3]) : new Date(latestReport.report_date);
+    var date = fechaReporte.toLocaleDateString('es-CO', {
       year: 'numeric', month: 'long', day: 'numeric'
     });
     var total = snapshot.total || 0;
@@ -394,4 +409,10 @@ window.addEventListener('load', function() {
       if (typeof window.loadPortfolioComposition === 'function') window.loadPortfolioComposition();
     }
   }, 1000);
+});
+
+// ---- MENU "MAS ACCIONES" (movil): se cierra al tocar fuera ----
+document.addEventListener('click', function(e) {
+  var menu = document.getElementById('menuMas');
+  if (menu && menu.open && !menu.contains(e.target)) menu.open = false;
 });

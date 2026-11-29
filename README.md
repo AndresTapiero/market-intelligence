@@ -23,8 +23,9 @@ Sin scripts locales. Sin localStorage. Todo persiste en Supabase.
 |---|---|---|
 | **UI** | HTML + CSS + JS vanilla | PWA sin frameworks, 4 pestañas |
 | **Auth + DB** | Supabase | Login, transacciones, historial, cash |
-| **Análisis** | Anthropic API (`claude-sonnet-5` + web_search) | Precios reales + análisis mensual |
-| **Tests** | Vitest | 70 tests sobre las funciones puras |
+| **Datos de mercado** | CoinGecko, Yahoo, datos.gov.co (sin key) | Precios y macro, por código |
+| **Análisis** | Anthropic API (`claude-sonnet-5`, sin herramientas) | Redacta el análisis mensual |
+| **Tests** | Vitest | 149 tests sobre las funciones puras |
 | **CI/CD** | GitHub Actions | Análisis mensual (día 26) |
 | **Hosting** | GitHub Pages | Sitio estático |
 
@@ -156,26 +157,35 @@ del baseline y no del estado vivo es lo que lo garantiza.
 ## Análisis mensual
 
 Corre el **día 26** por cron, o a demanda desde Actions → *Análisis mensual*.
+Al lanzarlo a mano, la casilla **solo precios** viene marcada: guarda los
+precios y la macro del día sin llamar a Anthropic (no gasta saldo).
 
 ```
-1. Lee cash y posiciones desde Supabase
-2. Elige qué precios buscar: todas las acciones/ETFs + las 4 cripto de
-   mayor peso (9 de 18 activos ≈ 84% del valor). El resto conserva el
-   precio del mes anterior.
-3. Claude busca precios y genera el análisis, con salida forzada por
-   JSON Schema
-4. sanityCheckPrices descarta precios imposibles comparando con el mes
-   anterior; si cae más de un tercio, aborta sin escribir
-5. Guarda en Supabase (upsert) y regenera tabs/resumen.html
-6. El workflow publica el resumen
+1. Lee cash y posiciones desde Supabase (portfolio_baseline + inv_journal)
+2. Trae precios y macro POR CÓDIGO, de APIs gratuitas (market-data.js):
+   cripto → CoinGecko · acciones/ETF → Yahoo · TRM → datos.gov.co ·
+   Fear & Greed → alternative.me · dominancia BTC → CoinGecko
+3. sanityCheckPrices descarta precios imposibles y checkCoverage aborta si
+   falta una fuente entera — todo ANTES de guardar y de gastar un centavo
+4. Guarda el reporte con los precios reales (upsert)
+5. Claude, sin búsquedas, redacta el análisis sobre esos datos y se guarda
+6. Regenera las secciones del reporte en tabs/resumen.html y el workflow lo publica
 ```
 
-### Por qué el universo de precios está recortado
+### Por qué los precios ya no los busca el modelo
 
-Buscar los 18 activos costaba ~$1 por corrida y, peor, empujaba al modelo a
-inventar los precios que no podía verificar: en agosto de 2026 eso multiplicó
-la valoración por 2,3 con memecoins subiendo un 1.856%. Un precio de hace un
-mes en un activo que vale $2 es preferible a uno inventado en cualquiera.
+Fallaron en agosto y en noviembre de 2026 por la misma raíz: el precio
+dependía de que una búsqueda devolviera un número. En noviembre el tope de
+búsquedas se agotó dentro del intérprete de código de la herramienta y el
+modelo devolvió **$0 en los 10 activos** tras cobrar 161.000 tokens. Ahora el
+modelo no recibe herramientas: solo interpreta datos ya verificados (unos
+5.000 tokens en total). Si una fuente cae, la corrida se detiene sin cobrar y
+el issue automático trae el motivo; la respuesta del modelo, si llegó, queda
+como artifact de la corrida. `scripts/probe-sources.mjs` (workflow *Sondeo de
+fuentes*) prueba desde el runner qué fuentes responden.
+
+Límites conocidos: la tasa FED se arrastra del reporte anterior (no hay API
+gratuita fiable) y el reporte ya no trae eventos de mercado.
 
 ### Secrets
 
@@ -195,18 +205,43 @@ mes en un activo que vale $2 es preferible a uno inventado en cualquiera.
 
 ```bash
 npm install
-npm test          # Vitest — 70 tests, sin red ni navegador
+npm test          # Vitest — 149 tests, sin red ni navegador
 npm run test:watch
 
-npx serve .       # → http://localhost:3000/latest-report.html
-                  # Apunta al mismo Supabase: es una prueba real
+npx serve .       # → http://localhost:3000/latest-report?demo=1
+                  # (sin ?demo=1 apunta al Supabase real)
 
 npm run dry-run   # Valida secrets, modelo y migraciones (necesita las 3 env vars)
-npm run analyze   # Corrida completa — CUESTA DINERO
+npm run analyze   # Corrida completa — gasta tokens (poco: no hay búsquedas)
 ```
 
-`npm test` no toca la red. `npm run dry-run` y `npm run analyze` sí, y este
-último gasta tokens de la API.
+`npm test` no toca la red. `npm run dry-run` y `npm run analyze` sí.
+
+### Modo demo
+
+`latest-report.html?demo=1` abre la app completa con datos ficticios y sin
+iniciar sesión. Usa un cliente Supabase en memoria (`js/demo-client.js`,
+`js/demo-data.js`): el cliente real ni siquiera se crea, así que nada puede
+escribirse en la base real, y los cambios se pierden al recargar. Los datos
+traen ids UUID, una compra de noche, una con el precio mal escrito y una venta.
+Es la forma de probar la interfaz sin credenciales. En local, usa la URL sin
+`.html` (`/latest-report?demo=1`): `serve` descarta el query al redirigir.
+
+### Pruebas de layout en celular
+
+`tools/auditar-layout.js` detecta textos que se salen de la pantalla o se
+cortan. Abre el demo en un marco de 360 y 412 px y llama `auditarLayout(1.3)`
+(1.3 simula el tamaño de fuente grande del sistema). El CSS responsive vive en
+`css/responsive.css`, que **se carga el último**: components.css y features.css
+definen las mismas clases sin media query y, con igual especificidad, gana la
+última; antes las reglas móviles vivían en layout.css y muchas nunca se aplicaban.
+
+### Al desplegar
+
+Sube `window.BUILD` (`js/version.js`) y `CACHE_NAME` (`service-worker.js`) al
+mismo número: un pantallazo de la etiqueta dice qué código corre.
+`test/deploy-consistency.test.js` lo comprueba y exige que todo archivo nuevo de
+`js/`, `css/` y `tabs/` esté en la precarga. supabase-js va fijado en `js/vendor`.
 
 ### Migraciones
 
@@ -220,6 +255,16 @@ aplicadas en producción a fecha de hoy.
 | `migration-price-numeric.sql` | `portfolio_assets.price_num` + backfill |
 | `migration-cash-table.sql` | `portfolio_cash` con RLS |
 | `migration-fix-grants.sql` | GRANT para `service_role` y `authenticated` |
+| `migration-baseline-table.sql` | `portfolio_baseline` (posiciones de partida) con RLS |
+
+Para **editar compras** desde la bitácora hace falta además una política
+`UPDATE` en `inv_journal` (sin ella Supabase no da error: simplemente no
+actualiza, y la app lo avisa):
+
+```sql
+CREATE POLICY "own journal update" ON inv_journal
+  FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+```
 
 El resto de `scripts/` es del sembrado inicial de agosto de 2026, cuando el
 proyecto pasó de archivos locales a Supabase. **Ya se aplicó y no hay que

@@ -13,7 +13,7 @@ import { PortfolioHistoryService } from './portfolio-history-service.js';
 import { TransactionService } from './transaction-service.js';
 import { CashService } from './cash-service.js';
 import { UIManager } from './ui-manager.js';
-import { hoyLocal, fmtFecha } from './dates.js';
+import { hoyLocal, fmtFecha, fmtFechaCorta } from './dates.js';
 
 // Los globals arrancan vacíos y se pueblan en afterLogin(), cuando ya hay
 // sesión y se puede leer portfolio_baseline. Antes se poblaban aquí mismo,
@@ -332,7 +332,7 @@ class InvestmentApp {
       // Update report date line in resumen tab
       const el = document.getElementById('reportDateLine');
       if (el) {
-        el.textContent = 'Reporte de inversiones · ' + new Date(report.report_date).toLocaleDateString('es-CO', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+        el.textContent = 'Reporte de inversiones · ' + fmtFecha(report.report_date, { weekday:'long', year:'numeric', month:'long', day:'numeric' });
       }
     } catch (err) {
       console.warn('⚠️ Error cargando asset data:', err.message);
@@ -475,7 +475,7 @@ class InvestmentApp {
       let gridHtml = '';
       for (let v = gridStart; v <= maxV; v += step) {
         const y = yOf(v).toFixed(1);
-        gridHtml += `<line x1="${pL}" y1="${y}" x2="${W-pR}" y2="${y}" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>`;
+        gridHtml += `<line x1="${pL}" y1="${y}" x2="${W-pR}" y2="${y}" style="stroke:var(--chart-grid)" stroke-width="1"/>`;
         gridHtml += `<text x="${pL-6}" y="${parseFloat(y)+4}" text-anchor="end" class="chart-val-label">${fmtK(v)}</text>`;
       }
 
@@ -483,8 +483,8 @@ class InvestmentApp {
       let costLineHtml = '';
       if (costBase > minV && costBase < maxV) {
         const yc = yOf(costBase).toFixed(1);
-        costLineHtml = `<line x1="${pL}" y1="${yc}" x2="${W-pR}" y2="${yc}" stroke="rgba(255,255,255,0.25)" stroke-width="1" stroke-dasharray="4 3"/>
-        <text x="${pL+4}" y="${parseFloat(yc)-4}" class="chart-val-label" fill="rgba(255,255,255,0.45)">Invertido</text>`;
+        costLineHtml = `<line x1="${pL}" y1="${yc}" x2="${W-pR}" y2="${yc}" style="stroke:var(--chart-ref)" stroke-width="1" stroke-dasharray="4 3"/>
+        <text x="${pL+4}" y="${parseFloat(yc)-4}" class="chart-val-label" style="fill:var(--chart-label)">Invertido</text>`;
       }
 
       // ── 6. Rutas de la línea y relleno ──────────────────────────────────────
@@ -855,7 +855,7 @@ class InvestmentApp {
         const price = parseFloat(row.precio_entrada) || 0;
         const amount = parseFloat(row.inversion_monto) || qty * price;
         const dateStr = row.fecha
-          ? fmtFecha(row.fecha)
+          ? fmtFechaCorta(row.fecha)
           : '—';
         const monthKey = row.fecha ? row.fecha.substring(0, 7) : 'all';
         const idAttr = String(row.id).replace(/["&<>]/g, '');
@@ -869,7 +869,7 @@ class InvestmentApp {
           <div class="log-qty mono">+${qty % 1 === 0 ? qty.toLocaleString('en-US') : qty.toLocaleString('en-US', { maximumFractionDigits: 6 })}</div>
           <div class="log-price mono">$${price.toLocaleString('en-US', { minimumFractionDigits: price < 1 ? 4 : 2, maximumFractionDigits: price < 1 ? 6 : 2 })}</div>
           <div class="log-amount mono pos">$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-          <div style="display:flex;gap:2px"><button class="log-del-btn log-edit-btn" data-id="${idAttr}" title="Editar" aria-label="Editar compra" onclick="window.openEditBuy(this.dataset.id)">✏️</button><button class="log-del-btn" data-id="${idAttr}" title="Eliminar" aria-label="Eliminar compra" onclick="window.deleteTransaction(this.dataset.id)">🗑</button></div>
+          <div class="log-actions" style="display:flex;gap:2px"><button class="log-del-btn log-edit-btn" data-id="${idAttr}" title="Editar" aria-label="Editar compra" onclick="window.openEditBuy(this.dataset.id)"><svg class="ico" aria-hidden="true"><use href="#i-edit"/></svg></button><button class="log-del-btn" data-id="${idAttr}" title="Eliminar" aria-label="Eliminar compra" onclick="window.deleteTransaction(this.dataset.id)"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
         `;
         container.appendChild(div);
       });

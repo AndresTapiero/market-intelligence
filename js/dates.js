@@ -36,3 +36,13 @@ export function fmtFecha(valor, opciones = { day: '2-digit', month: 'short', yea
   const f = parseFechaLocal(valor);
   return Number.isNaN(+f) ? '' : f.toLocaleDateString('es-CO', opciones);
 }
+
+/** "27 nov" si es de este año; "27 nov 2025" si no. Más corta para listas. */
+export function fmtFechaCorta(valor, hoy = new Date()) {
+  const f = parseFechaLocal(valor);
+  if (Number.isNaN(+f)) return '';
+  const opciones = f.getFullYear() === hoy.getFullYear()
+    ? { day: 'numeric', month: 'short' }
+    : { day: 'numeric', month: 'short', year: 'numeric' };
+  return f.toLocaleDateString('es-CO', opciones).replace(/\./g, '').replace(/ de /g, ' ');
+}

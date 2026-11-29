@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Market Intelligence · agosto de 2026</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#8b6dff">
+<meta name="theme-color" content="#0a0c10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f5fa" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MarketIntel">
@@ -15,6 +16,7 @@
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/features.css">
+<link rel="stylesheet" href="css/responsive.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="js/vendor/supabase-js-2.119.2.js"></script>
 <!-- Classic scripts — loaded in dependency order -->
@@ -31,8 +33,23 @@
 </head>
 <body>
 
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-resumen" viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-9M22 20H2"/></symbol>
+  <symbol id="i-activos" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></symbol>
+  <symbol id="i-transacciones" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+  <symbol id="i-analisis" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+</svg>
+
+
 <div id="demo-banner" class="demo-banner" role="status" hidden>
-  <span><strong>Modo demo</strong> · datos ficticios, nada se guarda</span>
+  <span><strong>Modo demo</strong><span class="demo-extra"> · datos ficticios, nada se guarda</span></span>
   <a href="./latest-report.html">Salir del demo</a>
 </div>
 
@@ -62,20 +79,27 @@
     <div class="sticky-stat"><div class="sticky-stat-label">vs mes</div><div class="sticky-stat-val num" id="stickyVsMes">—</div></div>
   </div>
   <div class="header-actions">
-    <button class="reg-submit-btn is-buy" id="regSubmitBtn" onclick="openRegModal()" aria-label="Registrar compra o venta">📥 Registrar</button>
-    <button class="refresh-portfolio-btn" onclick="window.app?.refreshPortfolio()" title="Sincronizar portafolio" aria-label="Sincronizar portafolio">↺</button>
-    <a class="refresh-btn" href="https://github.com/AndresTapiero/market-intelligence/actions/workflows/weekly-analysis.yml" target="_blank" rel="noopener" title="Lanzar nuevo analisis en GitHub Actions">↻ Ejecutar análisis</a>
-    <button class="pdf-btn" onclick="exportPDF()" aria-label="Descargar reporte en PDF">⬇ PDF</button>
-    <span id="authStatus" style="font-size:11px; color:var(--text-muted); margin-left:16px;">⏳ Conectando...</span>
+    <button class="reg-submit-btn is-buy" id="regSubmitBtn" onclick="openRegModal()" aria-label="Registrar compra o venta"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span class="btn-label">Registrar</span></button>
+    <button class="refresh-portfolio-btn" onclick="window.app?.refreshPortfolio()" title="Sincronizar portafolio" aria-label="Sincronizar portafolio"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    <a class="refresh-btn" href="https://github.com/AndresTapiero/market-intelligence/actions/workflows/monthly-analysis.yml" target="_blank" rel="noopener" title="Lanzar nuevo analisis en GitHub Actions"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span class="btn-label">Ejecutar análisis</span></a>
+    <button class="pdf-btn" onclick="exportPDF()" aria-label="Descargar reporte en PDF"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><span class="btn-label">PDF</span></button>
+    <span id="authStatus" style="font-size:var(--fs-xs); color:var(--text-muted); margin-left:16px;">⏳ Conectando...</span>
+    <details class="menu-mas" id="menuMas">
+      <summary aria-label="Más acciones"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></summary>
+      <div class="menu-mas-panel">
+        <a href="https://github.com/AndresTapiero/market-intelligence/actions/workflows/monthly-analysis.yml" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Ejecutar análisis</a>
+        <button type="button" onclick="document.getElementById('menuMas').open=false;exportPDF()"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Descargar PDF</button>
+      </div>
+    </details>
   </div>
 </div>
 
 <div class="tabs-nav-wrap">
   <nav class="tabs-nav" role="tablist" aria-label="Secciones del reporte">
-    <button class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-resumen" onclick="switchTab('resumen')">📊 Resumen</button>
-    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-activos" onclick="switchTab('activos')">💼 Activos</button>
-    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-transacciones" onclick="switchTab('transacciones')">🧾 Transacciones</button>
-    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-analisis" onclick="switchTab('analisis')">🔍 Análisis</button>
+    <button class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-resumen" onclick="switchTab('resumen')"><svg class="ico" aria-hidden="true"><use href="#i-resumen"/></svg><span>Resumen</span></button>
+    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-activos" onclick="switchTab('activos')"><svg class="ico" aria-hidden="true"><use href="#i-activos"/></svg><span>Activos</span></button>
+    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-transacciones" onclick="switchTab('transacciones')"><svg class="ico" aria-hidden="true"><use href="#i-transacciones"/></svg><span>Transacciones</span></button>
+    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-analisis" onclick="switchTab('analisis')"><svg class="ico" aria-hidden="true"><use href="#i-analisis"/></svg><span>Análisis</span></button>
   </nav>
 </div>
 

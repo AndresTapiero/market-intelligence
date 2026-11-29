@@ -1,0 +1,98 @@
+/* RESPONSIVE
+   Se carga el ULTIMO. Las reglas moviles vivian dentro de layout.css, pero
+   components.css y features.css se cargan despues y definen las mismas clases
+   sin media query: con igual especificidad gana la ultima, asi que muchas
+   reglas moviles nunca se aplicaban (la bitacora con 6 columnas apretadas, la
+   asignacion objetivo, los totales). Aqui ya no hay nada que las pise. */
+@media(max-width:768px){
+  /* Barra superior compacta: logo, total y P&L, Registrar y el menu */
+  /* Sin backdrop-filter en movil: crea un bloque contenedor para los hijos
+     position:fixed y el boton flotante se posicionaria dentro de la barra. */
+  .sticky-bar{padding:8px 14px;padding-top:calc(8px + env(safe-area-inset-top));flex-wrap:nowrap;gap:10px;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .sticky-logo .build-tag{display:none}
+  .sticky-stats{gap:12px;margin-left:auto}
+  .header-actions .refresh-portfolio-btn{min-width:40px;min-height:40px;justify-content:center;padding:0}
+  /* Registrar: boton flotante, a la altura del pulgar */
+  .reg-submit-btn#regSubmitBtn{position:fixed;right:16px;bottom:calc(var(--nav-h) + 16px + env(safe-area-inset-bottom));width:56px;height:56px;min-height:56px;padding:0;border-radius:50%;justify-content:center;box-shadow:var(--shadow);z-index:98}
+  .reg-submit-btn#regSubmitBtn .btn-label{display:none}
+  .reg-submit-btn#regSubmitBtn .ico{width:24px;height:24px}
+  .header-actions{flex-wrap:nowrap;gap:6px}
+  .header-actions>.refresh-btn,.header-actions>.pdf-btn,.header-actions>#authStatus{display:none}
+  .header-actions .btn-label-opt{display:none}
+  .menu-mas{display:block}
+  /* Barra de pestañas fija abajo: iconos grandes al alcance del pulgar */
+  .tabs-nav-wrap{top:auto!important;bottom:0;border-bottom:0;border-top:1px solid var(--border-subtle);padding:0 0 env(safe-area-inset-bottom)}
+  .tabs-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;overflow:visible}
+  .tab-btn{flex-direction:column;justify-content:center;gap:3px;font-size:var(--fs-xs);padding:8px 2px 6px;min-height:calc(var(--nav-h) - 8px);border-radius:0;background:none}
+  .tab-btn .ico{width:22px;height:22px}
+  .tab-btn:hover{background:none}
+  .tab-btn.active{background:none;color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
+  .toast{bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom))}
+  .sync-loader{bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom))}
+}
+@media(max-width:900px){.sell-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.sell-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+@media(max-width:1100px){
+  .assets-grid-crypto{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .assets-grid-stocks{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .insights-top{grid-template-columns:1fr}
+  .insights-mid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .three-col{grid-template-columns:1fr}
+}
+@media(max-width:768px){
+  body{padding:14px}
+  .totals-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .insights-mid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pnl-grid{grid-template-columns:1fr}
+  .comp-pair{grid-template-columns:1fr}
+  .assets-grid-crypto{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .assets-grid-stocks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bottom-grid{grid-template-columns:1fr}
+  .two-col,#tab-transacciones .two-col{grid-template-columns:1fr}
+  .three-col{grid-template-columns:1fr}
+  .total-value{font-size:22px} .total-card.highlight .total-value{font-size:24px}
+  .header h1{font-size:20px}
+  .sticky-stats{gap:14px}
+  /* Transacciones */
+  .dca-item{padding:10px;gap:10px}
+  .log-list{overflow-x:auto}
+  .sell-stat-val{font-size:15px}
+  /* Historial de ventas: ocultar por clase semántica, no por posición.
+     Antes se usaba nth-child, acoplado al orden en que sell-history.js genera
+     los <td>: reordenar una columna hacia desaparecer la equivocada. */
+  .sell-hist-table .col-fecha,
+  .sell-hist-table .col-cantidad,
+  .sell-hist-table .col-bruto,
+  .sell-hist-table .col-comision,
+  .sell-hist-table .col-neto { display:none }
+}
+@media(max-width:480px){
+  body{padding:12px}
+  .totals-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .assets-grid-crypto,.assets-grid-stocks{grid-template-columns:minmax(0,1fr)}
+  .total-value{font-size:19px}
+  /* PnL móvil: activo izq + 3 métricas en grid compacto */
+  .pnl-row{flex-direction:row;align-items:center;gap:8px;padding:10px 0}
+  .pnl-asset{min-width:64px;flex-shrink:0}
+  .pnl-asset .pnl-name{font-size:12px}
+  .pnl-asset .pnl-qty{font-size:11px}
+  .pnl-nums{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;flex:1;min-width:0}
+  .pnl-trio{min-width:0}
+  .pnl-trio .label-xs{font-size:11px;letter-spacing:.4px;margin-bottom:1px}
+  .pnl-trio .mono{font-size:11px}
+  .pnl-trio .small{font-size:11px}
+  .pnl-cost-unit,.pnl-market-unit{display:none}
+  .sticky-stat:nth-child(n+3){display:none}
+  .comp-row{grid-template-columns:52px 1fr 38px 52px}
+  /* DCA compact */
+  .dca-item{padding:8px;gap:8px}
+  .dca-name{font-size:12px}
+  .dca-amount,.dca-next{font-size:11px}
+  /* Sell stats */
+  .sell-stat{padding:10px 10px}
+  .sell-stat-val{font-size:14px}
+  .sell-stat-label{font-size:11px}
+  /* <480px: solo Activo, P.Compra, P&L $ y P&L % */
+  .sell-hist-table .col-venta { display:none }
+}
+@media(max-width:600px){.alloc-row{grid-template-columns:88px minmax(0,1fr) 64px auto;gap:8px}.alloc-label{font-size:11px}}
