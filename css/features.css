@@ -4,7 +4,7 @@
 .pnl-type-badge.stock{background:rgba(0,217,163,.12);color:#00d9a3}
 
 /* LOGIN GATE */
-#login-gate{position:fixed;inset:0;z-index:9999;background:#0a0c10;display:flex;align-items:center;justify-content:center}
+#login-gate{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center}
 .login-box{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:36px 32px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:18px}
 .login-title{font-size:20px;font-weight:700;color:var(--text);text-align:center}
 .login-sub{font-size:13px;color:#646b85;text-align:center;margin-top:-10px}
