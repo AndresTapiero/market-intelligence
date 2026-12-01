@@ -6,7 +6,7 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
@@ -214,6 +214,7 @@ class InvestmentApp {
       this._renderPortfolioChart();
       this._renderMonthlyHistory();
       this._renderDca();
+      this._renderAcciones();
       this._renderEvents();
       this._renderMonthFilter();
       await this._loadBuyHistory();
@@ -1327,6 +1328,33 @@ class InvestmentApp {
    * agosto 1, 2026" que ya había pasado y unos contadores "+4 / $200" escritos
    * a mano. Ahora el estado sale de las compras reales del mes.
    */
+  /**
+   * Acciones recomendadas: salen del último reporte guardado y se cruzan con
+   * las compras del mes. Se vuelve a dibujar en cada sincronización, así que
+   * cambia sola al registrar una compra o al llegar un reporte nuevo.
+   */
+  _renderAcciones() {
+    const cuerpo = document.querySelector('.decision-card .decision-body');
+    if (!cuerpo) return;
+    const reporte = this._historicalReports?.[0];
+    const acciones = reporte?.portfolio_snapshot?.actions;
+    if (!Array.isArray(acciones) || !acciones.length) return; // deja el HTML del reporte
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+    const plan = planDeAcciones(acciones, dcaStatus(this._journal || []));
+    const etiqueta = { hacer: 'Hacer', evitar: 'Evitar', seguir: 'Seguimiento' };
+    const chip = e => !e ? '' : e.completo
+      ? `<span class="act-chip is-done">Hecho · ${fmtUSD(e.invertido)}</span>`
+      : e.parcial ? `<span class="act-chip is-partial">Faltan ${fmtUSD(e.falta)}</span>`
+      : `<span class="act-chip is-pending">Pendiente · ${fmtUSD(e.monto)}</span>`;
+    const pendientes = plan.filter(a => a.grupo === 'hacer' && !a.estado?.completo).length;
+    cuerpo.innerHTML =
+      `<div class="act-resumen">${pendientes ? `${pendientes} por hacer este mes` : 'Todo al día este mes'}`
+      + ` · según el reporte del ${fmtFecha(reporte.report_date)}</div>`
+      + plan.map(a => `<div class="act-item g-${a.grupo}${a.estado?.completo ? ' is-done' : ''}">`
+        + `<span class="act-tag">${etiqueta[a.grupo]}</span>`
+        + `<span class="act-text">${esc(a.texto)}</span>${chip(a.estado)}</div>`).join('');
+  }
+
   _renderDca() {
     const strip = document.getElementById('dcaStrip');
     if (!strip) return;

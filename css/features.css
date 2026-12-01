@@ -236,3 +236,18 @@
   .log-row>*{min-width:0;overflow-wrap:anywhere}
   .log-actions{grid-area:actions;display:flex;align-items:center;justify-self:end}
 }
+
+/* Acciones recomendadas: lista con grupo, estado real del mes y hechas al final */
+.act-resumen{font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:12px}
+.act-item{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--border-subtle)}
+.act-item:last-child{border-bottom:none}
+.act-tag{font:700 var(--fs-xs) var(--mono);text-transform:uppercase;letter-spacing:.8px;color:var(--accent);padding-top:2px}
+.act-item.g-evitar .act-tag{color:var(--red)}
+.act-item.g-seguir .act-tag{color:var(--text-muted)}
+.act-text{font-size:var(--fs-md);line-height:1.55;color:var(--text)}
+.act-item.is-done .act-text{color:var(--text-muted);text-decoration:line-through}
+.act-chip{font:600 var(--fs-xs) var(--mono);padding:3px 8px;border-radius:999px;white-space:nowrap}
+.act-chip.is-done{background:var(--green-dim);color:var(--green)}
+.act-chip.is-partial{background:var(--yellow-dim);color:var(--yellow)}
+.act-chip.is-pending{background:var(--accent-dim);color:var(--accent)}
+@media(max-width:600px){.act-item{grid-template-columns:minmax(0,1fr) auto}.act-tag{grid-column:1/-1;padding:0}.act-text{grid-column:1}}

@@ -8,7 +8,7 @@
 // Sube los dos en cada despliegue.
 // Classic script (not a module) — loaded with <script src defer>
 
-window.BUILD = 'v25';
+window.BUILD = 'v26';
 
 document.addEventListener('DOMContentLoaded', function () {
   var mes = new Date().toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });

@@ -477,3 +477,30 @@ export function buyRowToForm(row) {
     : qty > 0 && Number.isFinite(monto) ? (monto - commission) / qty : entrada;
   return { fecha: String(row?.fecha ?? '').slice(0, 10), qty, price: +price.toFixed(6), commission };
 }
+
+/**
+ * Acciones recomendadas del último reporte, ordenadas por lo que hay que hacer.
+ * Grupos: 'hacer' (acción concreta), 'evitar' (reglas de "no..."), 'seguir'
+ * (revisar/mantener). Las de DCA llevan el estado real del mes (hecho,
+ * parcial, pendiente) sacado de las compras, así la lista cambia sola al
+ * registrar una compra o al llegar un reporte nuevo.
+ */
+export function planDeAcciones(actions, dca = []) {
+  const quitar = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const items = (actions ?? []).map((a, i) => {
+    const texto = String(a?.text ?? '').trim();
+    const t = quitar(texto);
+    let grupo = 'hacer';
+    if (/^(no |evitar|nunca)/.test(t) || /\bno (abrir|comprar|vender)\b/.test(t)) grupo = 'evitar';
+    else if (/^(revisar|mantener|vigilar|seguir)/.test(t)) grupo = 'seguir';
+    let estado = null;
+    if (grupo !== 'evitar' && /\bdca\b|mensual|asignar|ejecutar|comprar|\busd\b/.test(t)) {
+      const objetivo = /\bbtc\b|bitcoin/.test(t) ? 'btc' : /\b(qqq|voo|acciones)\b/.test(t) ? 'stocks' : null;
+      const d = dca.find(x => x.id === objetivo);
+      if (d) estado = { id: d.id, completo: d.completo, parcial: d.parcial, invertido: d.invertido, falta: d.falta, monto: d.monto };
+    }
+    return { num: a?.num ?? String(i + 1).padStart(2, '0'), texto, grupo, estado };
+  }).filter(x => x.texto);
+  const orden = { hacer: 0, evitar: 1, seguir: 2 };
+  return items.sort((a, b) => (a.estado?.completo ? 1 : 0) - (b.estado?.completo ? 1 : 0) || orden[a.grupo] - orden[b.grupo]);
+}
