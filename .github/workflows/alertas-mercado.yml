@@ -1,0 +1,74 @@
+name: Alertas de mercado
+
+# Revisa cada día caídas grandes con precios frescos y abre (o actualiza) un
+# issue en GitHub, que llega a tu correo/celular. No llama a Anthropic.
+on:
+  schedule:
+    - cron: '0 13 * * *'   # 08:00 Colombia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: alertas-mercado
+  cancel-in-progress: false
+
+jobs:
+  alertas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: 'npm' }
+      - run: npm ci
+
+      - name: Revisar caídas
+        id: rev
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PORTFOLIO_USER_ID:    ${{ secrets.PORTFOLIO_USER_ID }}
+        run: node scripts/check-alerts.mjs
+
+      # Un solo issue abierto: se comenta solo cuando cambia el conjunto de
+      # alertas, para no mandar el mismo aviso todos los días.
+      - name: Publicar alerta
+        if: steps.rev.outputs.hay_alertas == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAVES: ${{ steps.rev.outputs.claves }}
+        run: |
+          gh label create alerta-mercado --color D93F0B --description "Caída grande detectada" 2>/dev/null || true
+          n=$(gh issue list --label alerta-mercado --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$n" ]]; then
+            gh issue create --label alerta-mercado --title "⚠️ Alerta de mercado: $(date +%F)" --body-file alert-body.md
+          else
+            previas=$(gh issue view "$n" --json body,comments --jq '[.body] + [.comments[].body] | join("\n")' | grep -o 'claves: [a-z0-9,]*' | tail -1 | sed 's/claves: //')
+            if [[ "$previas" != "$CLAVES" ]]; then
+              gh issue comment "$n" --body-file alert-body.md
+            else
+              echo "Mismas alertas que el aviso abierto (#$n): no se repite"
+            fi
+          fi
+
+      # Todo despejado: cierra el aviso abierto.
+      - name: Cerrar alerta si ya pasó
+        if: steps.rev.outputs.hay_alertas == 'false' && steps.rev.outputs.confiable == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --label alerta-mercado --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Sin alertas en la revisión de hoy: se cierra solo."
+          done
+
+      - name: Avisar si la revisión falló
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create alerta-falla --color FBCA04 2>/dev/null || true
+          [[ -n "$(gh issue list --label alerta-falla --state open --json number --jq '.[0].number // empty')" ]] && exit 0
+          gh issue create --label alerta-falla --title "🔧 Falló la revisión de alertas $(date +%F)" \
+            --body "La revisión diaria no pudo ejecutarse. Mira el run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

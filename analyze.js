@@ -436,7 +436,7 @@ function fmtTRM(v) {
 }
 
 // ─── POSICIONES DESDE SUPABASE ────────────────────────────────────────────────
-async function getPositions(supabase) {
+export async function getPositions(supabase) {
   const { data, error } = await supabase
     .from('inv_journal')
     .select('ticker, tipo, numero_acciones, precio_entrada, fecha_venta, fecha')
