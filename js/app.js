@@ -215,6 +215,7 @@ class InvestmentApp {
       this._renderMonthlyHistory();
       this._renderDca();
       this._renderAcciones();
+      this._renderOportunidades();
       this._renderEvents();
       this._renderMonthFilter();
       await this._loadBuyHistory();
@@ -1328,6 +1329,33 @@ class InvestmentApp {
    * agosto 1, 2026" que ya había pasado y unos contadores "+4 / $200" escritos
    * a mano. Ahora el estado sale de las compras reales del mes.
    */
+  /**
+   * Oportunidades: lo que sugirió el reporte, y si no hubo (el perfil prohíbe
+   * abrir posiciones nuevas), las categorías más por debajo de su objetivo de
+   * asignación, calculadas con el portafolio real.
+   */
+  _renderOportunidades() {
+    const grid = document.querySelector('.opp-grid');
+    if (!grid) return;
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+    const delReporte = this._historicalReports?.[0]?.portfolio_snapshot?.newOpportunities;
+    if (Array.isArray(delReporte) && delReporte.length) return; // ya viene dibujado
+    const alloc = (window.PORTFOLIO || this._recomputeModel())?.allocation;
+    if (!alloc) return;
+    const ejemplos = { stock: 'NVDA, META o IREN', etf: 'VOO o QQQ (tu DCA de acciones)', btc: 'tu DCA mensual de BTC', eth: 'ETH', alt: 'SOL o UNI' };
+    const brechas = ALLOCATION_TARGETS
+      .map(t => ({ ...t, actual: alloc[t.key] ?? 0 }))
+      .map(t => ({ ...t, diff: t.target - t.actual }))
+      .filter(t => t.diff >= 2)
+      .sort((a, b) => b.diff - a.diff)
+      .slice(0, 3);
+    grid.innerHTML = brechas.length
+      ? brechas.map(b => `<div class="opp-card"><div class="opp-asset">${esc(b.label)}</div>`
+          + `<div class="opp-reason">Pesa ${b.actual.toFixed(1)}% y tu objetivo es ${b.target}%: faltan ${b.diff.toFixed(1)} pp. Aporta ahí con ${esc(ejemplos[b.key] ?? b.label)}.</div>`
+          + `<div class="opp-risk">Según tu asignación objetivo, no es una recomendación de mercado</div></div>`).join('')
+      : '<div class="opp-card"><div class="opp-asset">Todo en rango</div><div class="opp-reason">Ninguna categoría está a más de 2 pp de su objetivo. Sigue con el DCA.</div></div>';
+  }
+
   /**
    * Acciones recomendadas: salen del último reporte guardado y se cruzan con
    * las compras del mes. Se vuelve a dibujar en cada sincronización, así que
