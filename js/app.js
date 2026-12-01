@@ -6,7 +6,7 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
@@ -216,6 +216,8 @@ class InvestmentApp {
       this._renderDca();
       this._renderAcciones();
       this._renderOportunidades();
+      this._renderAnalista();
+      this._renderAlertas();
       this._renderEvents();
       this._renderMonthFilter();
       await this._loadBuyHistory();
@@ -600,11 +602,7 @@ class InvestmentApp {
       }
 
       // Hint: la categoría más por debajo de su objetivo.
-      const brechas = ALLOCATION_TARGETS
-        .map(t => ({ name: t.label, diff: t.target - (allocation[t.key] ?? 0) }))
-        .filter(g => g.diff > 0)
-        .sort((a, b) => b.diff - a.diff);
-      const prioritaria = brechas[0];
+      const prioritaria = brechasDeAsignacion(allocation).map(b => ({ name: b.label, diff: b.diff }))[0];
       const hintEl = document.getElementById('allocHint');
       if (hintEl && prioritaria) {
         hintEl.innerHTML = '💡 Tu próxima inversión debería priorizar <strong>' +
@@ -1342,18 +1340,50 @@ class InvestmentApp {
     if (Array.isArray(delReporte) && delReporte.length) return; // ya viene dibujado
     const alloc = (window.PORTFOLIO || this._recomputeModel())?.allocation;
     if (!alloc) return;
-    const ejemplos = { stock: 'NVDA, META o IREN', etf: 'VOO o QQQ (tu DCA de acciones)', btc: 'tu DCA mensual de BTC', eth: 'ETH', alt: 'SOL o UNI' };
-    const brechas = ALLOCATION_TARGETS
-      .map(t => ({ ...t, actual: alloc[t.key] ?? 0 }))
-      .map(t => ({ ...t, diff: t.target - t.actual }))
-      .filter(t => t.diff >= 2)
-      .sort((a, b) => b.diff - a.diff)
-      .slice(0, 3);
+    const p = window.PORTFOLIO || this._recomputeModel();
+    const tickersDe = f => p.byAsset.filter(a => a.market > 0 && f(a)).slice(0, 3).map(a => a.key.toUpperCase()).join(', ');
+    const ejemplos = {
+      stock: tickersDe(a => a.type === 'stock'),
+      etf: tickersDe(a => a.type === 'etf'),
+      btc: 'BTC', eth: 'ETH',
+    };
+    // Altcoins: nunca se sugieren (el perfil prohíbe abrir o añadir altcoins).
+    const brechas = brechasDeAsignacion(alloc, 2).filter(b => b.key !== 'alt').slice(0, 3);
     grid.innerHTML = brechas.length
       ? brechas.map(b => `<div class="opp-card"><div class="opp-asset">${esc(b.label)}</div>`
-          + `<div class="opp-reason">Pesa ${b.actual.toFixed(1)}% y tu objetivo es ${b.target}%: faltan ${b.diff.toFixed(1)} pp. Aporta ahí con ${esc(ejemplos[b.key] ?? b.label)}.</div>`
-          + `<div class="opp-risk">Según tu asignación objetivo, no es una recomendación de mercado</div></div>`).join('')
+          + `<div class="opp-reason">Pesa ${b.actual.toFixed(1)}% y tu objetivo es ${b.target}%: faltan ${b.diff.toFixed(1)} pp. Si entra dinero extra, iría aquí${ejemplos[b.key] ? ' (' + esc(ejemplos[b.key]) + ')' : ''}, siempre después de cumplir el DCA y las deudas.</div>`
+          + `<div class="opp-risk">Sale de tu asignación objetivo, no es una señal de mercado</div></div>`).join('')
       : '<div class="opp-card"><div class="opp-asset">Todo en rango</div><div class="opp-reason">Ninguna categoría está a más de 2 pp de su objetivo. Sigue con el DCA.</div></div>';
+  }
+
+  /** Opinión y perfil de riesgo del último reporte (antes eran texto fijo del HTML). */
+  _renderAnalista() {
+    const snap = this._historicalReports?.[0]?.portfolio_snapshot;
+    if (!snap) return;
+    const op = document.querySelector('.analyst-opinion');
+    if (op && snap.analystOpinion) op.textContent = snap.analystOpinion;
+    const rb = document.querySelector('.risk-badge');
+    if (rb && snap.riskProfile) {
+      const nodo = [...rb.childNodes].find(n => n.nodeType === 3);
+      if (nodo) nodo.textContent = 'Perfil de riesgo: ' + snap.riskProfile;
+    }
+  }
+
+  /** Caídas grandes y datos viejos, con lo que dice el plan. */
+  _renderAlertas() {
+    const reporte = this._historicalReports?.[0];
+    const cont = document.getElementById('alertaCaidas');
+    if (!cont || !reporte) return;
+    const p = window.PORTFOLIO || this._recomputeModel();
+    const change = {};
+    (window.ASSET_DATA || []).forEach(a => { change[String(a.ticker).toLowerCase()] = a.change; });
+    const lista = alertasDeCaidas({
+      byAsset: p.byAsset, total: p.totals.grandTotal,
+      totalAnterior: reporte.portfolio_snapshot?.total,
+      change, reportDate: reporte.report_date,
+    });
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+    cont.innerHTML = lista.map(a => `<div class="alerta-caida is-${a.nivel}" role="alert">${esc(a.texto)}</div>`).join('');
   }
 
   /**

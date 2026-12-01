@@ -499,8 +499,66 @@ export function planDeAcciones(actions, dca = []) {
       const d = dca.find(x => x.id === objetivo);
       if (d) estado = { id: d.id, completo: d.completo, parcial: d.parcial, invertido: d.invertido, falta: d.falta, monto: d.monto };
     }
+    if (estado) grupo = 'hacer'; // el DCA pendiente siempre es de hacer, aunque diga "mantener"
     return { num: a?.num ?? String(i + 1).padStart(2, '0'), texto, grupo, estado };
   }).filter(x => x.texto);
   const orden = { hacer: 0, evitar: 1, seguir: 2 };
   return items.sort((a, b) => (a.estado?.completo ? 1 : 0) - (b.estado?.completo ? 1 : 0) || orden[a.grupo] - orden[b.grupo]);
+}
+
+/**
+ * Alertas de caídas y de datos viejos, calculadas por código (no por el modelo).
+ * Cada alerta dice qué dice el plan, para guiar y no solo alarmar: el perfil
+ * prohíbe vender con pérdida y manda mantener el DCA.
+ *
+ * Umbrales: cripto es más volátil que acciones/ETF, así que tiene los suyos.
+ *   cripto 7d: aviso ≤ -15 %, fuerte ≤ -25 %   |   acciones/ETF 7d: ≤ -8 %, ≤ -15 %
+ *   portafolio vs reporte anterior: aviso ≤ -10 %, fuerte ≤ -20 %
+ *   reporte con más de 35 días: aviso de datos viejos
+ *
+ * @param {{byAsset:Array, total:number, totalAnterior:number, change:Object,
+ *          reportDate:string, hoy?:Date}} d
+ */
+export function alertasDeCaidas({ byAsset = [], total, totalAnterior, change = {}, reportDate, hoy = new Date() }) {
+  const alertas = [];
+  const pct = v => parseFloat(String(v ?? '').replace('%', '').replace('+', ''));
+  const regla = 'El plan: no vender con pérdida y mantener el DCA.';
+
+  for (const a of byAsset) {
+    const c = pct(change[a.key]);
+    if (!Number.isFinite(c) || a.market <= 0) continue;
+    const cripto = a.type === 'crypto';
+    const [aviso, fuerte] = cripto ? [-15, -25] : [-8, -15];
+    if (c <= aviso) {
+      alertas.push({ nivel: c <= fuerte ? 'fuerte' : 'aviso', clave: a.key,
+        texto: `${String(a.key).toUpperCase()} cae ${c.toFixed(1)}% en 7 días. ${regla}` });
+    }
+  }
+
+  const t = Number(total), ant = Number(totalAnterior);
+  if (t > 0 && ant > 0) {
+    const v = (t / ant - 1) * 100;
+    if (v <= -10) {
+      alertas.push({ nivel: v <= -20 ? 'fuerte' : 'aviso', clave: 'portafolio',
+        texto: `El portafolio está ${v.toFixed(1)}% frente al reporte anterior. ${regla}` });
+    }
+  }
+
+  const f = parseFechaLocal(reportDate);
+  if (!Number.isNaN(+f)) {
+    const dias = Math.floor((hoy - f) / 86400000);
+    if (dias > 35) {
+      alertas.push({ nivel: 'aviso', clave: 'reporte',
+        texto: `El último reporte tiene ${dias} días: los cambios de 7 días y las alertas pueden no reflejar el mercado de hoy.` });
+    }
+  }
+  return alertas.sort((a, b) => (a.nivel === 'fuerte' ? 0 : 1) - (b.nivel === 'fuerte' ? 0 : 1));
+}
+
+/** Categorías por debajo de su objetivo, de mayor a menor brecha (pp). */
+export function brechasDeAsignacion(allocation, minimo = 0) {
+  return ALLOCATION_TARGETS
+    .map(t => ({ ...t, actual: allocation?.[t.key] ?? 0, diff: t.target - (allocation?.[t.key] ?? 0) }))
+    .filter(t => t.diff > minimo)
+    .sort((a, b) => b.diff - a.diff);
 }

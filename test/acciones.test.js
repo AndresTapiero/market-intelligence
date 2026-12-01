@@ -27,3 +27,22 @@ describe('planDeAcciones', () => {
     expect(planDeAcciones(undefined)).toEqual([]);
   });
 });
+
+describe('acciones reales del reporte', () => {
+  const reales = [
+    'Destinar cualquier excedente de caja a pagar la deuda de tarjeta de credito antes de cualquier nueva compra.',
+    'Mantener el DCA mensual de 50 USD en BTC pese a la caida, sin vender posiciones existentes en perdida.',
+    'Asignar los 50 USD mensuales de acciones a QQQ en lugar de VOO este mes dado el retroceso semanal.',
+    'No abrir posiciones nuevas en SCHD o VTI mientras no haya cash disponible tras saldar la deuda.',
+    'No comprar altcoins nuevas y mantener en HOLD permanente las posiciones actuales como AVAX, SOL, SUI, TAO y otras.',
+    'Revisar mensualmente GIGA, TRUMP y SEI solo como seguimiento, sin tomar accion de venta por la regla de no perdida.',
+  ].map((text, i) => ({ num: String(i + 1).padStart(2, '0'), text }));
+  it('"Mantener el DCA ... BTC" es de hacer y cuenta como pendiente', () => {
+    const p = planDeAcciones(reales, dcaStatus([], hoy));
+    const btc = p.find(a => a.num === '02');
+    expect(btc.grupo).toBe('hacer');
+    expect(btc.estado.completo).toBe(false);
+    expect(p.find(a => a.num === '03').estado.id).toBe('stocks');
+    expect(p.find(a => a.num === '05').grupo).toBe('evitar');
+  });
+});
