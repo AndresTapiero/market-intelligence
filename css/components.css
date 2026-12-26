@@ -147,6 +147,20 @@
 .copy-btn:hover{background:var(--green);color:white}
 .modal-submit{background:var(--accent);color:white;border:none;padding:11px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-top:4px}
 .modal-submit:hover{background:#7550f0}
+.modal-submit.is-peligro,.modal-submit.is-peligro:hover{background:var(--red)}
+.modal-field[hidden],.cash-box[hidden],.cash-falta[hidden],.modal-check[hidden]{display:none}
+.modal-hint{font-size:11px;line-height:1.4;color:var(--text-muted)}
+.modal-hint:empty{display:none}
+.modal-check{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.5;color:var(--text);cursor:pointer}
+.modal-check input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--accent)}
+.cash-box{display:flex;flex-direction:column;gap:12px}
+.cash-falta{display:flex;flex-direction:column;gap:10px;border:1px solid var(--yellow);background:var(--yellow-dim);border-radius:var(--r-sm);padding:12px 14px;font-size:12px;line-height:1.5}
+.buy-preview-row{gap:12px}
+.buy-preview-row .num{text-align:right}
+.buy-preview-row.es-total{font-weight:600;color:var(--text)}
+.buy-nota{font-size:12px;line-height:1.45;color:var(--text-dim)}
+.buy-nota.is-ok{color:var(--green)}
+.buy-nota.is-aviso{color:var(--yellow)}
 #sellModalOverlay .modal-header{background:linear-gradient(135deg, rgba(255,85,117,0.1), rgba(255,152,56,0.05))}
 #sellModalOverlay .modal-title{color:var(--red)}
 #sellModalOverlay .modal-submit{background:var(--red)}

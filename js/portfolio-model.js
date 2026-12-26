@@ -673,3 +673,85 @@ export function scoreSalud(portfolio, dca = [], hoy = new Date()) {
   const nota = Math.round((partes.reduce((s, p) => s + p.puntos, 0) / max) * 100) / 10;
   return { nota, nivel: nota >= 7.5 ? 'bueno' : nota >= 5 ? 'medio' : 'bajo', partes };
 }
+
+/** Categoría de ALLOCATION_TARGETS a la que pertenece un activo. */
+export function categoriaDe(key, type) {
+  const k = String(key).toLowerCase();
+  if (k === 'btc' || k === 'eth') return k;
+  return type === 'etf' || type === 'stock' ? type : 'alt';
+}
+
+/** Cantidad que se compra con un monto (sin comisión). 0 si falta algún dato. */
+export const cantidadPorMonto = (monto, precio) =>
+  (monto > 0 && precio > 0 ? Math.round((monto / precio) * 1e10) / 1e10 : 0);
+
+/**
+ * Qué cambia si se registra esta compra: cash, asignación, DCA del mes y
+ * reglas del plan. No decide nada: es lo que se muestra antes de confirmar.
+ *
+ * @param {object} compra {key, type, qty, price, fee, fecha}
+ */
+export function impactoCompra({ holdings = {}, prices = {}, cash = 0, journal = [], compra, hoy = new Date() }) {
+  const { type, qty, price, fee = 0, fecha } = compra;
+  const key = String(compra.key).toLowerCase();
+  const total = qty * price + fee;
+  const previo = holdings[key];
+  const tipo = previo?.type ?? type;
+  const p = prices[key] > 0 ? prices : { ...prices, [key]: price };
+  const despues = {
+    ...holdings,
+    [key]: {
+      ...previo, type: tipo, qty: (previo?.qty || 0) + qty,
+      costAvg: weightedCostAvg(previo?.qty || 0, previo?.costAvg || 0, qty, price, fee),
+    },
+  };
+
+  const cat = categoriaDe(key, tipo);
+  const meta = ALLOCATION_TARGETS.find(t => t.key === cat);
+  const asignacion = {
+    label: meta.label, objetivo: meta.target,
+    antes: computePortfolio(holdings, p).allocation[cat],
+    despues: computePortfolio(despues, p).allocation[cat],
+  };
+
+  const avisos = [];
+  if (cat === 'alt') {
+    avisos.push(previo?.qty > 0
+      ? 'Tu plan mantiene las altcoins sin añadir más.'
+      : 'Tu plan dice no comprar altcoins nuevas.');
+  }
+
+  // El DCA solo aplica si el activo es del plan y la compra cae en este mes.
+  let dca = null;
+  const objetivo = DCA_TARGETS.find(t => t.tickers.includes(key));
+  if (objetivo) {
+    const estado = filas => dcaStatus(filas, hoy, [objetivo])[0];
+    const a = estado(journal);
+    const d = estado([...journal, { ticker: key, fecha, inversion_monto: total }]);
+    dca = { label: objetivo.label, monto: objetivo.monto, invertido: d.invertido,
+            estado: d.invertido === a.invertido ? 'otro-mes' : a.completo ? 'extra' : d.completo ? 'completa' : 'parcial' };
+  }
+
+  // El DCA del mes es parte del plan aunque la categoría ya esté pasada.
+  const esDca = dca?.estado === 'completa' || dca?.estado === 'parcial';
+  if (cat !== 'alt' && !esDca && asignacion.antes > meta.target) {
+    avisos.push(`${meta.label} ya pesa ${asignacion.antes.toFixed(0)}% y tu objetivo es ${meta.target}%.`);
+  }
+
+  return {
+    total, asignacion, avisos, dca,
+    cantidadTotal: despues[key].qty, costoPromedio: despues[key].costAvg,
+    cashDespues: cash - total, falta: Math.max(0, Math.round((total - cash) * 100) / 100),
+  };
+}
+
+/** Lo que un movimiento guardado movió en el cash: compra negativa, venta positiva. */
+export function efectoEnCash(row) {
+  const qty = parseFloat(row?.numero_acciones) || 0;
+  const monto = parseFloat(row?.inversion_monto);
+  if (!row?.fecha_venta) return -(Number.isFinite(monto) ? monto : qty * (parseFloat(row?.precio_entrada) || 0));
+  const neto = parseFloat(row.monto_neto);
+  if (Number.isFinite(neto)) return neto;
+  const bruto = Number.isFinite(monto) ? monto : qty * (parseFloat(row.precio_salida) || 0);
+  return bruto - (parseFloat(row.comision) || 0);
+}

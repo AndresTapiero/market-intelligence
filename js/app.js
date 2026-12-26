@@ -6,8 +6,9 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, serieEvolucion, scoreSalud, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, serieEvolucion, scoreSalud, checkTradePrice, efectoEnCash, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
 import { dibujarEvolucion } from './evolution-chart.js';
+import { iniciarCompra, leerCompra, calcularImpacto, pintar as pintarCompra } from './buy-modal.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
@@ -344,6 +345,7 @@ class InvestmentApp {
 
         if (price !== null && Number.isFinite(price) && price > 0) {
           meta.price = price;
+          meta.priceDate = report.report_date;
           applied++;
         } else if (row.price) {
           console.warn(`⚠️ ${key.toUpperCase()}: precio no numérico en Supabase (${JSON.stringify(row.price)}) — se mantiene el de data.js. Corre scripts/migration-price-numeric.sql.`);
@@ -811,6 +813,8 @@ class InvestmentApp {
     document.getElementById('editBuyQty').value = f.qty;
     document.getElementById('editBuyPrice').value = precioSugerido ? +Number(precioSugerido).toFixed(6) : f.price;
     document.getElementById('editBuyCommission').value = f.commission || '';
+    document.getElementById('editBuyDate').max = hoyLocal();
+    delete document.getElementById('editBuyCash').dataset.tocado;
     this.updateEditBuyPreview();
     modal.classList.add('show');
   }
@@ -826,6 +830,19 @@ class InvestmentApp {
     const c = parseFloat(document.getElementById('editBuyCommission')?.value) || 0;
     const el = document.getElementById('editBuyTotal');
     if (el) el.textContent = '$' + (q * p + c).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    // Cambiar el monto de una compra también cambia el cash que salió por ella.
+    const delta = -(q * p + c) - efectoEnCash(this._buyRows?.get(this._editingBuyId));
+    const caja = document.getElementById('editBuyCashBox');
+    const check = document.getElementById('editBuyCash');
+    caja.hidden = !(q > 0 && p > 0) || Math.abs(delta) < 0.01;
+    const alcanza = window.CURRENT_CASH + delta >= -0.005;
+    check.disabled = !alcanza;
+    if (!alcanza) check.checked = false;
+    else if (!check.dataset.tocado) check.checked = true;
+    document.getElementById('editBuyCashTexto').textContent = alcanza
+      ? `Ajustar también el cash: ${delta > 0 ? '+' : '-'}$${Math.abs(delta).toFixed(2)}. Desmárcalo si ya lo corregiste a mano.`
+      : `El cash no se ajustará: harían falta $${Math.abs(delta).toFixed(2)} y tienes $${window.CURRENT_CASH.toFixed(2)}. Corrígelo a mano si hace falta.`;
   }
 
   async submitEditBuy() {
@@ -850,6 +867,7 @@ class InvestmentApp {
 
     const validado = editBuyFields({ qty, price, commission, fecha });
     if (validado.error) { this.uiManager.showError(validado.error); return; }
+    if (fecha > hoyLocal()) { this.uiManager.showError('La fecha no puede ser futura.'); return; }
 
     // Editar solo la fecha de una compra vieja no debe pedir confirmar un
     // precio que no se tocó (IREN a $46 hoy cotiza a $13.6, y es legítimo).
@@ -867,31 +885,53 @@ class InvestmentApp {
 
     if (!result.success) { this.uiManager.showError(result.error); return; }
 
+    const ajustar = !document.getElementById('editBuyCashBox').hidden && document.getElementById('editBuyCash').checked;
+    if (ajustar) await this._moverCash(efectoEnCash(fields) - efectoEnCash(row), 'La compra quedó corregida');
     this.closeEditBuyModal();
     await this._syncPortfolioFromSupabase();
   }
 
-  /**
-   * Elimina una transacción por ID y recarga la bitácora
-   */
-  async deleteTransaction(id) {
-    if (!confirm('¿Eliminar esta transacción?')) return;
+  /** Pide confirmar el borrado, diciendo qué se borra y qué pasa con el cash. */
+  deleteTransaction(id) {
+    const row = this._buyRows?.get(String(id));
+    if (!row) { this.uiManager.showError('No se encontró la compra. Recarga la bitácora.'); return; }
+    this._deletingId = String(id);
+    const devolver = -efectoEnCash(row);
+    document.getElementById('deleteTexto').textContent =
+      `Compra de ${String(row.ticker).toUpperCase()} del ${fmtFecha(row.fecha)} por $${devolver.toFixed(2)}. No se puede deshacer.`;
+    document.getElementById('deleteCash').checked = true;
+    document.getElementById('deleteCashTexto').textContent =
+      `Devolver $${devolver.toFixed(2)} al cash. Desmárcalo si ya lo corregiste a mano.`;
+    document.getElementById('deleteModalOverlay').classList.add('show');
+  }
+
+  closeDeleteModal() {
+    document.getElementById('deleteModalOverlay').classList.remove('show');
+    this._deletingId = null;
+  }
+
+  async confirmDelete() {
+    const id = this._deletingId;
+    const row = this._buyRows?.get(id);
+    const user = this.authService.getCurrentUser();
+    if (!row || !user) return;
+    const ajustar = document.getElementById('deleteCash').checked;
+    this.uiManager.setButtonLoading('#deleteSubmit', true, 'Eliminando...');
     try {
-      const user = this.authService.getCurrentUser();
-      if (!user) return;
-
-      const { error } = await this.supabase
-        .from('inv_journal')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', user.id);
-
+      // .select(): sin permiso, Supabase no da error, simplemente no borra nada.
+      const { data, error } = await this.supabase
+        .from('inv_journal').delete().eq('id', id).eq('user_id', user.id).select();
       if (error) throw error;
+      if (!data?.length) throw new Error('Supabase no borró ninguna fila');
 
+      if (ajustar) await this._moverCash(-efectoEnCash(row), 'La compra quedó eliminada');
+      this.closeDeleteModal();
       await this._syncPortfolioFromSupabase();
     } catch (err) {
       console.warn('⚠️ Error eliminando transacción:', err.message);
-      this.uiManager.showError('No se pudo eliminar la transacción. Intenta de nuevo.');
+      window.alert('No se pudo eliminar la compra.\n\n' + err.message);
+    } finally {
+      this.uiManager.setButtonLoading('#deleteSubmit', false);
     }
   }
 
@@ -908,10 +948,35 @@ class InvestmentApp {
    */
   async updateCash(newAmount) {
     window.CURRENT_CASH = Math.max(0, Number(newAmount) || 0);
-    await this.cashService.set(window.CURRENT_CASH);
+    const ok = await this.cashService.set(window.CURRENT_CASH);
+    if (!ok) window.alert('El cash no se guardó en Supabase. Revisa la conexión e inténtalo de nuevo.');
     if (typeof window.updateCashDisplayPublic === 'function') window.updateCashDisplayPublic();
+    return ok;
   }
 
+  /**
+   * Suma `delta` al cash GUARDADO, no al de la pantalla: otro dispositivo pudo
+   * cambiarlo. Si no se puede, lo dice; antes el fallo era silencioso.
+   */
+  async _moverCash(delta, hecho) {
+    if (Math.abs(delta) < 0.005) return true;
+    let ok = false;
+    try {
+      const actual = await this.cashService.get();
+      const nuevo = actual === null ? null : Math.round((actual + delta) * 100) / 100;
+      if (nuevo !== null && nuevo >= 0 && await this.cashService.set(nuevo)) {
+        window.CURRENT_CASH = nuevo;
+        ok = true;
+      }
+    } catch (err) {
+      console.warn('⚠️ Cash:', err.message);
+    }
+    if (!ok) {
+      window.alert(`${hecho}, pero el cash NO se actualizó.\n\nCorrígelo a mano en Transacciones: ${delta < 0 ? 'réstale' : 'súmale'} $${Math.abs(delta).toFixed(2)}.`);
+    }
+    window.updateCashDisplayPublic?.();
+    return ok;
+  }
 
   async doLogin() {
     const btn = document.getElementById('login-btn');
@@ -971,7 +1036,7 @@ class InvestmentApp {
 
   // === Previews ===
   updateBuyPreview() {
-    this.uiManager.updateBuyPreview();
+    pintarCompra();
   }
 
   updateSellPreview() {
@@ -1019,34 +1084,37 @@ class InvestmentApp {
   // === Transacciones ===
   async submitBuy() {
     try {
-      const key = window.getSelectedAssetKey?.();
-      const qty = parseFloat(document.getElementById('buyQty')?.value) || 0;
-      let price = parseFloat(document.getElementById('buyPrice')?.value) || 0;
-      const commission = parseFloat(document.getElementById('buyCommission')?.value) || 0;
-      const date = document.getElementById('buyDate')?.value || hoyLocal();
-      const fundamento = document.getElementById('buyFundamento')?.value.trim() || null;
-      const targetPrice = parseFloat(document.getElementById('buyTargetPrice')?.value) || null;
-      const newType = document.getElementById('buyNewType')?.value || 'crypto';
+      let c = leerCompra();
+      if (!c.key || !(c.qty > 0) || !(c.price > 0)) {
+        this.uiManager.showError('Completa el activo, el monto o la cantidad, y el precio.');
+        return;
+      }
+      const invalida = editBuyFields({ qty: c.qty, price: c.price, commission: c.fee, fecha: c.fecha }).error
+        || (c.fecha > hoyLocal() ? 'La fecha no puede ser futura.' : null);
+      if (invalida) { this.uiManager.showError(invalida); return; }
 
-      if (!key || qty <= 0 || price <= 0) {
-        this.uiManager.showError('Completa el activo, la cantidad y el precio.');
+      const precioOk = this._confirmarPrecio(c.key, c.qty, c.price);
+      if (precioOk === null) return;
+      // Por monto, otro precio es otra cantidad: hay que recalcularla.
+      if (precioOk !== c.price) c = leerCompra(precioOk);
+      if (c.precioDelReporte && c.precioDelReporte !== c.fecha
+        && !window.confirm(`El precio es el del reporte del ${fmtFecha(c.precioDelReporte)}, no el de tu compra. ¿Registrar con ese precio?`)) return;
+
+      const { total, falta } = calcularImpacto(c);
+      const deposito = c.descontar && falta > 0 ? c.deposito : 0;
+      if (c.descontar && falta - deposito > 0.005) {
+        this.uiManager.showError(`Te faltan ${fmtPrice(falta - deposito)} de cash. Registra el depósito o corrige los datos.`);
         return;
       }
 
-      const precioOk = this._confirmarPrecio(key, qty, price);
-      if (precioOk === null) return;
-      price = precioOk;
-
       this.uiManager.setButtonLoading('#buyModalOverlay .modal-submit', true);
-
-      const result = await this.transactionService.recordBuy(key, qty, price, fundamento, date, targetPrice, newType, commission);
+      const result = await this.transactionService.recordBuy(c.key, c.qty, c.price, c.fundamento, c.fecha, c.targetPrice, c.type, c.fee);
 
       if (result.success) {
+        if (c.descontar) await this._moverCash(deposito - total, 'La compra quedó registrada');
         this.uiManager.setButtonSuccess('#buyModalOverlay .modal-submit');
-        setTimeout(() => {
-          this.closeBuyModal();
-          this._refreshBalanceAfterBuy(qty, price, commission);
-        }, 1000);
+        await this._syncPortfolioFromSupabase();
+        setTimeout(() => this.closeBuyModal(), 700);
       } else {
         this.uiManager.showError(result.error);
         this.uiManager.setButtonLoading('#buyModalOverlay .modal-submit', false);
@@ -1133,6 +1201,8 @@ class InvestmentApp {
         return;
       }
 
+      if (date > hoyLocal()) { this.uiManager.showError('La fecha no puede ser futura.'); return; }
+
       const precioOk = this._confirmarPrecio(key, qty, price);
       if (precioOk === null) return;
       price = precioOk;
@@ -1156,11 +1226,10 @@ class InvestmentApp {
       const result = await this.transactionService.recordSale(key, qty, price, reason, observations, date, commission, costAvgAtSale, pnlPct);
 
       if (result.success) {
+        await this._moverCash(net, 'La venta quedó registrada');
         this.uiManager.setButtonSuccess('#sellModalOverlay .modal-submit');
-        setTimeout(() => {
-          this.closeSellModal();
-          this._refreshBalanceAfterSell(net);  // venta suma net al cash
-        }, 1000);
+        await this._syncPortfolioFromSupabase();
+        setTimeout(() => this.closeSellModal(), 700);
       } else {
         this.uiManager.showError(result.error);
         this.uiManager.setButtonLoading('#sellModalOverlay .modal-submit', false);
@@ -1169,29 +1238,6 @@ class InvestmentApp {
       this.uiManager.showError(err.message);
       this.uiManager.setButtonLoading('#sellModalOverlay .modal-submit', false);
     }
-  }
-
-  /**
-   * Tras una compra confirmada en Supabase: persiste el cash y recarga TODO
-   * el portafolio desde Supabase (fuente de verdad), en vez de parchear el
-   * estado local — así el tipo de activo, la cantidad acumulada y el costAvg
-   * ponderado quedan siempre consistentes con lo guardado, sin importar si
-   * el activo ya existía o es nuevo.
-   */
-  async _refreshBalanceAfterBuy(qty, price, commission = 0) {
-    const totalCost = qty * price + commission;
-    await this.updateCash(window.CURRENT_CASH - totalCost);
-    await this._syncPortfolioFromSupabase();
-  }
-
-  /**
-   * Tras una venta confirmada en Supabase: persiste el cash y recarga TODO
-   * el portafolio desde Supabase (fuente de verdad) — misma lógica que
-   * _refreshBalanceAfterBuy, incluyendo el historial de ventas.
-   */
-  async _refreshBalanceAfterSell(netAmount = 0) {
-    await this.updateCash(window.CURRENT_CASH + netAmount);
-    await this._syncPortfolioFromSupabase();
   }
 
   /**
@@ -1616,6 +1662,9 @@ window.updateEditBuyPreview = () => app.updateEditBuyPreview();
 window.submitSale = () => app.submitSale();
 window.refreshPortfolio = () => app.refreshPortfolio();
 window.deleteTransaction = (id) => app.deleteTransaction(id);
+window.closeDeleteModal = () => app.closeDeleteModal();
+window.confirmDelete = () => app.confirmDelete();
+iniciarCompra({ journal: () => app._journal || [] });
 window.updateResumenCards = () => app._updateResumenCards();
 window.updateAnalisisTab       = () => app._updateAnalisisTab();
 window.renderPortfolioChart    = () => app._renderPortfolioChart();

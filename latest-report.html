@@ -158,14 +158,24 @@
           <input type="text" id="buyNewTicker" placeholder="ej: SCHD, DOGE, AMZN" style="text-transform:uppercase">
         </div>
       </div>
+      <div class="reg-toggle" role="group" aria-label="Cómo registrar la compra" style="align-self:flex-start">
+        <button type="button" class="reg-toggle-btn active" data-action="buy" data-modo-compra="monto" aria-pressed="true">Por monto</button>
+        <button type="button" class="reg-toggle-btn" data-action="buy" data-modo-compra="cantidad" aria-pressed="false">Por cantidad</button>
+      </div>
       <div class="modal-row">
-        <div class="modal-field">
-          <label>Cantidad comprada</label>
-          <input type="number" id="buyQty" placeholder="ej: 0.2047 fracciones" step="any" oninput="updateBuyPreview()">
+        <div class="modal-field" id="buyMontoField">
+          <label for="buyMonto">Monto en USD, sin comisión</label>
+          <input type="number" id="buyMonto" placeholder="ej: 50" step="any" min="0" inputmode="decimal">
+          <div class="modal-hint" id="buyMontoHint"></div>
+        </div>
+        <div class="modal-field" id="buyQtyField" hidden>
+          <label for="buyQty">Cantidad comprada</label>
+          <input type="number" id="buyQty" placeholder="ej: 0.2047" step="any" min="0" inputmode="decimal">
         </div>
         <div class="modal-field">
-          <label>Precio unitario (USD)</label>
-          <input type="number" id="buyPrice" placeholder="ej: 586.21 por acción" step="any" oninput="updateBuyPreview()">
+          <label for="buyPrice">Precio unitario (USD)</label>
+          <input type="number" id="buyPrice" placeholder="ej: 586.21" step="any" min="0" inputmode="decimal">
+          <div class="modal-hint" id="buyPriceHint"></div>
         </div>
       </div>
       <div class="modal-row">
@@ -175,7 +185,7 @@
         </div>
         <div class="modal-field">
           <label>Fee / Comisión (USD)</label>
-          <input type="number" id="buyCommission" placeholder="ej: 0.15" step="any" min="0" oninput="updateBuyPreview()">
+          <input type="number" id="buyCommission" placeholder="ej: 0.15" step="any" min="0" inputmode="decimal">
         </div>
       </div>
       <div class="modal-field">
@@ -186,12 +196,14 @@
         <label id="fundamentoLabel">Fundamento (opcional)</label>
         <textarea id="buyFundamento" rows="3" placeholder="¿Por qué compraste esto? Tesis, contexto, lo que quieras recordar en el futuro..."></textarea>
       </div>
-      <div class="buy-preview" id="buyPreview" style="display:none">
-        <div class="buy-preview-row"><span>Subtotal</span><span class="mono num" id="previewTotal">$0</span></div>
-        <div class="buy-preview-row" id="previewFeeRow" style="display:none"><span>Fee</span><span class="mono num" style="color:var(--red)" id="previewFee">$0</span></div>
-        <div class="buy-preview-row" style="font-weight:600"><span>Total invertido</span><span class="mono num" id="previewTotalWithFee">$0</span></div>
-        <div class="buy-preview-row"><span>Cantidad nueva total</span><span class="mono num" id="previewNewQty">0</span></div>
-        <div class="buy-preview-row"><span>Costo promedio nuevo</span><span class="mono num" id="previewNewCostAvg">$0</span></div>
+      <div class="buy-preview" id="buyPreview" style="display:none" aria-live="polite"></div>
+      <div class="cash-box" id="buyCashBox" hidden>
+        <label class="modal-check"><input type="checkbox" id="buyDescontar" checked><span id="buyCashTexto">Descontar de mi cash</span></label>
+        <div class="cash-falta" id="buyDeposito" hidden>
+          <div id="buyDepositoTexto"></div>
+          <div class="modal-field"><label for="buyDepositoMonto">Depósito (USD)</label>
+          <input type="number" id="buyDepositoMonto" step="any" min="0" inputmode="decimal"></div>
+        </div>
       </div>
       <button class="modal-submit" onclick="window.submitBuy()">📥 Registrar compra</button>
     </div>
@@ -217,7 +229,22 @@
       <div class="buy-preview" style="display:block">
         <div class="buy-preview-row" style="font-weight:600"><span>Total invertido</span><span class="mono num" id="editBuyTotal">$0.00</span></div>
       </div>
+      <label class="modal-check" id="editBuyCashBox" hidden><input type="checkbox" id="editBuyCash" onchange="this.dataset.tocado='1'"><span id="editBuyCashTexto"></span></label>
       <button class="modal-submit" id="editBuySubmit" onclick="window.submitEditBuy()">💾 Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="deleteModalOverlay" role="dialog" aria-labelledby="deleteTitle" aria-modal="true" onclick="if(event.target===this)closeDeleteModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title" id="deleteTitle">Eliminar movimiento</div>
+      <button class="modal-close" onclick="closeDeleteModal()" aria-label="Cerrar modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="deleteTexto" style="font-size:13px;line-height:1.5"></div>
+      <label class="modal-check"><input type="checkbox" id="deleteCash"><span id="deleteCashTexto"></span></label>
+      <button class="modal-submit is-peligro" id="deleteSubmit" onclick="window.confirmDelete()">Eliminar</button>
     </div>
   </div>
 </div>
