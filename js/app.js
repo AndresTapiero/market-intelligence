@@ -6,7 +6,8 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, serieEvolucion, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { dibujarEvolucion } from './evolution-chart.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
 import { PortfolioHistoryService } from './portfolio-history-service.js';
@@ -385,6 +386,11 @@ class InvestmentApp {
       return;
     }
 
+    const titulo = document.createElement('div');
+    titulo.className = 'month-history-titulo';
+    titulo.textContent = 'Reportes · total con cash y resultado';
+    cont.appendChild(titulo);
+
     for (const f of filas) {
       const fecha = new Date(f.reportDate + 'T00:00:00').toLocaleDateString('es-CO', {
         month: 'long', year: 'numeric',
@@ -429,166 +435,35 @@ class InvestmentApp {
     try {
       const wrap = document.getElementById('chartSvgWrap');
       if (!wrap) return;
-
-      // ── 1. Recopilar puntos históricos ─────────────────────────────────────
-      const reports = this._historicalReports || [];
-      const points  = [];
-      const hist = [...(Array.isArray(reports) ? reports : [])].sort((a,b) =>
-        new Date(a.report_date) - new Date(b.report_date));
-      hist.forEach(r => {
-        const total = r.portfolio_snapshot?.total;
-        if (total && r.report_date)
-          points.push({ date: r.report_date, total: parseFloat(total),
-            label: fmtFecha(r.report_date, { month:'short', year:'2-digit' }) });
+      const { totals } = window.PORTFOLIO || this._recomputeModel();
+      const serie = serieEvolucion(this._historicalReports, {
+        fecha: hoyLocal(), valor: totals.market, invertido: totals.cost,
       });
 
-      // ── 2. Valor actual en tiempo real ─────────────────────────────────────
-      let currentTotal = 0;
-      (window.ASSET_DATA||[]).forEach(a => {
-        const h = (window.EXISTING_ASSETS||{})[a.ticker.toLowerCase()];
-        if (h && h.qty > 0) currentTotal += h.qty * a.price;
-      });
-      currentTotal += window.CURRENT_CASH || 0;
-
-      // Costo base para línea de referencia
-      let costBase = 0;
-      Object.values(window.EXISTING_ASSETS||{}).forEach(h => {
-        if (h.qty > 0) costBase += h.qty * h.costAvg;
-      });
-
-      if (currentTotal > 0) {
-        const lastDate = points.length ? points[points.length-1].date : null;
-        const todayStr = hoyLocal();
-        if (lastDate === todayStr) {
-          points[points.length-1].total = currentTotal; points[points.length-1].isToday = true;
-        } else {
-          points.push({ date: todayStr, total: currentTotal, label: 'Hoy', isToday: true });
-        }
+      const cvEl = document.getElementById('chartCurrentVal');
+      const grEl = document.getElementById('chartGrowth');
+      if (cvEl && totals.market > 0) cvEl.textContent = fmtUSD(totals.market);
+      if (grEl) {
+        // El mismo P&L de la tarjeta: no "% desde inicio", que mezclaba aportes.
+        grEl.textContent = totals.cost > 0
+          ? `${fmtSigned(totals.pnl)} (${fmtPct(totals.pnlPct)}) frente a ${fmtUSD(totals.cost)} invertidos`
+          : '';
+        grEl.className = 'chart-growth num ' + signClass(totals.pnl);
       }
 
-      if (points.length < 2) {
-        wrap.innerHTML = '<span style="color:var(--text-muted);font-size:12px;padding:20px">Sin historial — la gráfica se llena con los reportes mensuales.</span>';
-        const cv = document.getElementById('chartCurrentVal');
-        if (cv && currentTotal > 0) cv.textContent = '$' + Math.round(currentTotal).toLocaleString('en-US');
+      if (serie.length < 2) {
+        wrap.innerHTML = '<span class="chart-vacia">Sin historial — la gráfica se llena con los reportes mensuales.</span>';
         return;
       }
 
-      // ── 3. Dimensiones ──────────────────────────────────────────────────────
-      const W=640, H=200, pL=56, pR=12, pT=20, pB=38;
-      const cW=W-pL-pR, cH=H-pT-pB;
-      const vals  = points.map(p=>p.total);
-      const minV  = Math.min(...vals) * 0.94;
-      const maxV  = Math.max(...vals) * 1.06;
-      const rng   = maxV - minV || 1;
-      const n     = points.length;
-      const xOf   = i => pL + (i/(n-1))*cW;
-      const yOf   = v => pT + cH - ((v-minV)/rng)*cH;
-      const fmtK  = v => v>=1000 ? '$'+(v/1000).toFixed(1)+'k' : '$'+Math.round(v);
-      const uid   = 'cg'+Date.now();
-
-      const first=points[0].total, last=points[n-1].total;
-      const isPos=last>=first;
-      const clr   = isPos ? '#00d9a3' : '#ff5575';
-      const rgb   = isPos ? '0,217,163' : '255,85,117';
-      const growth = first>0 ? ((last-first)/first*100) : 0;
-
-      // ── 4. Grid lines (3–4 niveles) ─────────────────────────────────────────
-      const rawStep = (maxV - minV) / 4;
-      const mag     = Math.pow(10, Math.floor(Math.log10(rawStep)));
-      const step    = Math.ceil(rawStep / mag) * mag;
-      const gridStart = Math.ceil(minV / step) * step;
-      let gridHtml = '';
-      for (let v = gridStart; v <= maxV; v += step) {
-        const y = yOf(v).toFixed(1);
-        gridHtml += `<line x1="${pL}" y1="${y}" x2="${W-pR}" y2="${y}" style="stroke:var(--chart-grid)" stroke-width="1"/>`;
-        gridHtml += `<text x="${pL-6}" y="${parseFloat(y)+4}" text-anchor="end" class="chart-val-label">${fmtK(v)}</text>`;
-      }
-
-      // ── 5. Línea de costo base (dashed) ────────────────────────────────────
-      let costLineHtml = '';
-      if (costBase > minV && costBase < maxV) {
-        const yc = yOf(costBase).toFixed(1);
-        costLineHtml = `<line x1="${pL}" y1="${yc}" x2="${W-pR}" y2="${yc}" style="stroke:var(--chart-ref)" stroke-width="1" stroke-dasharray="4 3"/>
-        <text x="${pL+4}" y="${parseFloat(yc)-4}" class="chart-val-label" style="fill:var(--chart-label)">Invertido</text>`;
-      }
-
-      // ── 6. Rutas de la línea y relleno ──────────────────────────────────────
-      const linePts = points.map((p,i)=>`${i===0?'M':'L'}${xOf(i).toFixed(1)},${yOf(p.total).toFixed(1)}`).join(' ');
-      const areaPts = `${linePts} L${xOf(n-1).toFixed(1)},${(pT+cH).toFixed(1)} L${xOf(0).toFixed(1)},${(pT+cH).toFixed(1)} Z`;
-
-      // ── 7. Deltas entre puntos consecutivos ────────────────────────────────
-      let deltaHtml = '';
-      for (let i=1; i<n; i++) {
-        const diff = points[i].total - points[i-1].total;
-        if (Math.abs(diff) < 1) continue;
-        const mx = ((xOf(i-1)+xOf(i))/2).toFixed(1);
-        const my = (Math.min(yOf(points[i-1].total), yOf(points[i].total)) - 12).toFixed(1);
-        const dc = diff >= 0 ? '#00d9a3' : '#ff5575';
-        const dt = (diff>=0?'+':'')+fmtK(diff).replace('$','').replace('$-','-');
-        deltaHtml += `<text x="${mx}" y="${my}" text-anchor="middle" font-size="8" fill="${dc}" font-weight="700">${diff>=0?'▲':'▼'} $${Math.abs(diff).toFixed(0)}</text>`;
-      }
-
-      // ── 8. Puntos y etiquetas ───────────────────────────────────────────────
-      const minIdx = vals.indexOf(Math.min(...vals));
-      const maxIdx = vals.indexOf(Math.max(...vals));
-      let dotsHtml = '';
-      points.forEach((p,i) => {
-        const cx=xOf(i).toFixed(1), cy=yOf(p.total).toFixed(1);
-        const isToday=p.isToday, isMin=i===minIdx&&i!==0&&i!==n-1, isMax=i===maxIdx&&i!==0&&i!==n-1;
-        const r = isToday ? 7 : isMin||isMax ? 5 : 4;
-
-        // Glow para el punto actual
-        if (isToday) dotsHtml += `<circle cx="${cx}" cy="${cy}" r="14" fill="${clr}" fill-opacity="0.15" class="chart-latido"/>`;
-        dotsHtml += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${isToday?clr:'var(--surface)'}" stroke="${clr}" stroke-width="2"/>`;
-
-        // Etiqueta de valor
-        const showVal = i===0||i===n-1||isMin||isMax;
-        if (showVal) {
-          const anchor = i===0?'start':i===n-1?'end':'middle';
-          const ly = (parseFloat(cy)-10).toFixed(1);
-          dotsHtml += `<text x="${cx}" y="${ly}" text-anchor="${anchor}" class="chart-val-label" ${isToday?`fill="${clr}" font-weight="700"`:''}>${fmtK(p.total)}</text>`;
-        }
-
-        // Etiqueta de eje X
-        const showX = i===0||i===n-1||(n<=6)||(n>6&&i%Math.ceil(n/5)===0);
-        if (showX) dotsHtml += `<text x="${cx}" y="${H-6}" text-anchor="${i===0?'start':i===n-1?'end':'middle'}" class="chart-x-label">${p.label}</text>`;
-
-        // Marcar min/max
-        if (isMin) dotsHtml += `<text x="${cx}" y="${(parseFloat(cy)+16).toFixed(1)}" text-anchor="middle" font-size="7" fill="#ff5575">mín</text>`;
-        if (isMax) dotsHtml += `<text x="${cx}" y="${(parseFloat(cy)-16).toFixed(1)}" text-anchor="middle" font-size="7" fill="#00d9a3">máx</text>`;
-      });
-
-      // ── 9. Ensamblar SVG ─────────────────────────────────────────────────────
-      const svg = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" preserveAspectRatio="xMidYMid meet">
-  <defs>
-    <linearGradient id="${uid}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="rgb(${rgb})" stop-opacity="0.22"/>
-      <stop offset="80%" stop-color="rgb(${rgb})" stop-opacity="0.04"/>
-      <stop offset="100%" stop-color="rgb(${rgb})" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  ${gridHtml}
-  ${costLineHtml}
-  <path d="${areaPts}" fill="url(#${uid})" class="chart-area"/>
-  <path d="${linePts}" fill="none" stroke="${clr}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="chart-linea"/>
-  ${deltaHtml}
-  ${dotsHtml}
-</svg>`;
-
-      // Se dibuja (animada) solo si cambió la línea. Al cargar se pinta dos
-      // veces seguidas: la segunda no debe cortar el trazo de la primera.
-      if (this._chartLinea !== linePts) { this._chartLinea = linePts; this._chartDesde = Date.now(); }
+      // Se anima solo si cambiaron los DATOS (no al girar el celular). Al cargar
+      // se pinta dos veces seguidas: la segunda no debe cortar la primera.
+      const firma = JSON.stringify(serie);
+      if (this._chartFirma !== firma) { this._chartFirma = firma; this._chartDesde = Date.now(); }
       wrap.classList.toggle('chart-dibuja', Date.now() - this._chartDesde < 1500);
-      wrap.innerHTML = svg;
-
-      // ── 10. Header ───────────────────────────────────────────────────────────
-      const cvEl = document.getElementById('chartCurrentVal');
-      const grEl = document.getElementById('chartGrowth');
-      if (cvEl) cvEl.textContent = '$' + Math.round(last).toLocaleString('en-US');
-      if (grEl) {
-        grEl.textContent = (isPos?'+':'')+growth.toFixed(1)+'% desde inicio · '+(n-1)+' reportes';
-        grEl.className = 'chart-growth '+(isPos?'pos':'neg');
-      }
+      clearTimeout(this._chartFin);
+      this._chartFin = setTimeout(() => wrap.classList.remove('chart-dibuja'), 1600);
+      dibujarEvolucion(wrap, serie);
     } catch(err) {
       console.warn('⚠️ Error renderizando gráfica:', err.message);
     }

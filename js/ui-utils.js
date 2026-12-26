@@ -75,6 +75,14 @@ function exportPDF() {
   document.body.classList.remove('anim');
   function listo() { lbl.textContent = textoOriginal; document.body.classList.toggle('anim', conAnim); }
   var el = document.body.cloneNode(true);
+  // html2canvas recorta un SVG con ancho en %: en el clon va con medidas fijas.
+  el.querySelectorAll('.chart-svg').forEach(function(svg) {
+    var vb = svg.getAttribute('viewBox').split(' '), w = 900, h = Math.round(w * vb[3] / vb[2]);
+    svg.setAttribute('width', w); svg.setAttribute('height', h);
+    svg.style.cssText = 'width:' + w + 'px;height:' + h + 'px;margin:0';
+    svg.parentNode.style.cssText = 'width:' + w + 'px;margin:14px auto 0';
+  });
+  el.querySelectorAll('#demo-banner,.ev-tip,.ev-cruz').forEach(function(n) { n.remove(); });
   var puertaClon = el.querySelector('#login-gate'); if (puertaClon) puertaClon.remove();
   var stickyClone = el.querySelector('.sticky-bar'); if (stickyClone) stickyClone.remove();
   var tabsNavClone = el.querySelector('.tabs-nav-wrap'); if (tabsNavClone) tabsNavClone.remove();

@@ -86,8 +86,7 @@ export function crearDatosDemo(hoy = new Date()) {
     },
   ];
 
-  const filaHistorial = (n, haceDias, total, cripto, acciones) => {
-    const costBase = 5000;
+  const filaHistorial = (n, haceDias, total, cripto, acciones, costBase) => {
     return {
       id: `de300000-0000-4000-9000-${String(n).padStart(12, '0')}`,
       user_id: u,
@@ -115,10 +114,10 @@ export function crearDatosDemo(hoy = new Date()) {
   };
 
   const portfolio_history = [
-    filaHistorial(1, 95, 3380, 2150, 1110),
-    filaHistorial(2, 65, 3520, 2290, 1110),
-    filaHistorial(3, 35, 3240, 2010, 1110),
-    filaHistorial(4, 4,  3160, 1890, 1150),
+    filaHistorial(1, 95, 3380, 2150, 1110, 3150),
+    filaHistorial(2, 65, 3520, 2290, 1110, 3270),
+    filaHistorial(3, 35, 3240, 2010, 1110, 3480),
+    filaHistorial(4, 4,  3160, 1890, 1150, 3640),
   ];
   const ultimo = portfolio_history[3];
 

@@ -562,3 +562,78 @@ export function brechasDeAsignacion(allocation, minimo = 0) {
     .filter(t => t.diff > minimo)
     .sort((a, b) => b.diff - a.diff);
 }
+
+/**
+ * Serie de la gráfica de evolución: valor de los activos y capital invertido
+ * en cada reporte, más el punto de hoy. Las dos SIN cash, para que la distancia
+ * entre ellas sea exactamente el P&L de la tarjeta. La gráfica anterior usaba
+ * el total y mostraba "% desde inicio": mezclaba aportes con rendimiento.
+ *
+ * `invertido` es null si el reporte no permite saberlo (no se inventa).
+ *
+ * @param {Array} reports  salida de loadHistoricalReports()
+ * @param {{fecha:string, valor:number, invertido:number}} [ahora]
+ * @returns {Array<{fecha:string,t:number,valor:number,invertido:?number,hoy:boolean}>}
+ */
+export function serieEvolucion(reports = [], ahora = null) {
+  const num = v => (v === null || v === undefined || v === '' ? NaN : Number(v));
+  const porFecha = new Map();
+  for (const r of reports ?? []) {
+    const s = r?.portfolio_snapshot;
+    const fecha = String(r?.report_date ?? '').slice(0, 10);
+    const t = +parseFechaLocal(fecha);
+    const total = num(s?.total);
+    if (Number.isNaN(t) || !(total > 0)) continue;
+    const valor = total - (num(s.cash) || 0);
+    if (!(valor > 0)) continue;
+    let inv = num(s.costBase);
+    if (!(inv > 0)) inv = valor - num(s.pnl);   // reportes viejos sin costBase
+    porFecha.set(fecha, { fecha, t, valor, invertido: inv > 0 ? inv : null, hoy: false });
+  }
+  if (ahora && ahora.valor > 0) {
+    porFecha.set(ahora.fecha, {
+      fecha: ahora.fecha, t: +parseFechaLocal(ahora.fecha), valor: ahora.valor,
+      invertido: ahora.invertido > 0 ? ahora.invertido : null, hoy: true,
+    });
+  }
+  return [...porFecha.values()].sort((a, b) => a.t - b.t);
+}
+
+/**
+ * Tramos entre las dos líneas, partidos donde se cruzan, para pintar ganancia
+ * y pérdida por separado. Cada tramo: { signo: 1|-1, puntos: [{t, valor, invertido}] }.
+ */
+export function tramosResultado(serie = []) {
+  const tramos = [];
+  const agregar = (signo, a, b) => {
+    const ult = tramos[tramos.length - 1];
+    if (ult && ult.signo === signo && ult.puntos[ult.puntos.length - 1] === a) ult.puntos.push(b);
+    else tramos.push({ signo, puntos: [a, b] });
+  };
+  for (let i = 1; i < serie.length; i++) {
+    const a = serie[i - 1], b = serie[i];
+    if (a.invertido === null || b.invertido === null) continue;
+    const da = a.valor - a.invertido, db = b.valor - b.invertido;
+    if (da * db < 0) {
+      const f = da / (da - db);
+      const v = a.valor + (b.valor - a.valor) * f;
+      const cruce = { t: a.t + (b.t - a.t) * f, valor: v, invertido: v };
+      agregar(Math.sign(da), a, cruce);
+      agregar(Math.sign(db), cruce, b);
+    } else {
+      agregar(Math.sign(da || db) || 1, a, b);
+    }
+  }
+  return tramos;
+}
+
+/** Marcas "redondas" (1, 2, 2.5, 5 × 10ⁿ) dentro de [min, max]. */
+export function marcasEje(min, max, n = 4) {
+  const bruto = (max - min) / n;
+  if (!(bruto > 0)) return [];
+  const mag = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 2.5, 5, 10].map(m => m * mag).find(p => p >= bruto);
+  const out = [];
+  for (let k = Math.ceil(min / paso); k * paso <= max; k++) out.push(k * paso);
+  return out;
+}

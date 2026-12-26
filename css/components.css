@@ -69,12 +69,41 @@
 .opp-risk{font-size:11px;color:var(--orange);font-family:var(--mono)}
 
 .chart-card{background:var(--surface);border:1px solid var(--border-subtle);border-radius:var(--r);padding:22px 24px;margin-bottom:var(--g-lg)}
-.chart-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
+.chart-header{display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
 .chart-current{font-size:30px;font-weight:800;font-family:var(--mono);letter-spacing:-1px}
 .chart-growth{font-size:12px;font-family:var(--mono);margin-top:3px}
-.chart-svg{width:100%;height:auto;display:block;margin-top:8px;overflow:visible}
-.chart-x-label{font-size:11px;fill:var(--text-muted);font-family:var(--mono)}
-.chart-val-label{font-size:11px;font-weight:700;fill:var(--accent);font-family:var(--mono)}
+.chart-svg{width:100%;height:auto;display:block;overflow:visible;border-radius:6px}
+.chart-vacia{display:block;color:var(--text-muted);font-size:12px;padding:40px 20px;text-align:center}
+.ev-titulo{font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:4px}
+.ev-wrap{position:relative;min-height:120px;margin-top:14px;touch-action:pan-y;cursor:crosshair;-webkit-user-select:none;user-select:none}
+.ev-leyenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:var(--fs-xs);color:var(--text-dim)}
+.ev-leyenda span{display:inline-flex;align-items:center;gap:6px}
+.ev-clave{display:inline-block;width:14px;height:0;flex:none}
+.ev-clave.valor{border-top:2.5px solid var(--accent)}
+.ev-clave.invertido{border-top:2px dashed var(--text-dim)}
+.ev-clave.gana,.ev-clave.pierde{width:12px;height:12px;border-radius:3px;background:var(--green);opacity:.45}
+.ev-clave.pierde{background:var(--red)}
+.ev-grid{stroke:var(--chart-grid)}
+.ev-eje{font:500 11px var(--mono);fill:var(--text-muted)}
+.ev-area{opacity:.2}
+.ev-area.pos{fill:var(--green)}
+.ev-area.neg{fill:var(--red)}
+.ev-valor{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.ev-invertido{fill:none;stroke:var(--text-dim);stroke-width:2;stroke-dasharray:5 4;stroke-linejoin:round}
+.ev-punto{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.ev-hoy{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.ev-halo{fill:var(--accent);fill-opacity:.2}
+.ev-cruz line{stroke:var(--chart-ref)}
+.ev-cruz-val{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.ev-cruz-inv{fill:var(--text-dim);stroke:var(--surface);stroke-width:2}
+.ev-tip{position:absolute;top:4px;z-index:2;pointer-events:none;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-sm);box-shadow:var(--shadow);padding:10px 12px;font-size:var(--fs-sm);white-space:nowrap}
+.ev-tip[hidden]{display:none}
+.con-dedo .chart-svg{outline:none}
+.ev-tip-fecha{font-weight:600;margin-bottom:6px}
+.ev-tip-fila{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;line-height:1.7;color:var(--text-muted)}
+.ev-tip-fila b{color:var(--text);font-family:var(--mono);font-weight:600}
+.ev-tip-fila b.pos{color:var(--green)}
+.ev-tip-fila b.neg{color:var(--red)}
 
 .decision-card{background:var(--surface);border:1px solid var(--accent);border-radius:var(--r);padding:22px 24px}
 .decision-header{display:flex;align-items:center;gap:9px;margin-bottom:16px}

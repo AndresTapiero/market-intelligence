@@ -41,13 +41,18 @@
 <div class="chart-card mb" id="portfolioChartContainer">
   <div class="chart-header">
     <div>
+      <div class="ev-titulo">Valor de tus activos, sin cash</div>
       <div class="chart-current num" id="chartCurrentVal">$—</div>
       <div class="chart-growth" id="chartGrowth">Cargando historial...</div>
     </div>
+    <div class="ev-leyenda" aria-hidden="true">
+      <span><i class="ev-clave valor"></i>Valor</span>
+      <span><i class="ev-clave invertido"></i>Invertido</span>
+      <span><i class="ev-clave gana"></i>Ganancia</span>
+      <span><i class="ev-clave pierde"></i>Pérdida</span>
+    </div>
   </div>
-  <div id="chartSvgWrap" style="min-height:120px;display:flex;align-items:center;justify-content:center">
-    <span style="color:var(--text-muted);font-size:12px">Cargando gráfica...</span>
-  </div>
+  <div id="chartSvgWrap" class="ev-wrap"><span class="chart-vacia">Cargando gráfica...</span></div>
   <!-- Historial mensual: la pinta app._renderMonthlyHistory(). El dato (pnl,
        pnlPct) se guarda en cada reporte desde siempre; esto es la primera
        vez que se muestra en algún lado. -->

@@ -101,6 +101,9 @@
 @media(max-width:600px){
   .sticky-logo .logo-txt{display:none}
   .sticky-logo .marca{width:32px;height:32px}
+  .chart-card{padding:18px 14px}
+  /* Sobre el encabezado: dentro de la grafica tapaba el punto que describe. */
+  .ev-tip{top:auto;bottom:calc(100% + 2px)}
   .modal-overlay{align-items:flex-end;padding:0}
   .modal-card{max-width:none;border-radius:18px 18px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom)}
   .anim .modal-overlay.show .modal-card{animation:hoja-sube .3s var(--sale)}
