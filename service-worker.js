@@ -3,7 +3,7 @@
 // regenera mensualmente), y solo se sirve el cache cuando no hay red.
 // IMPORTANTE: sube este numero cada vez que la lista de abajo cambie —
 // un CACHE_NAME distinto fuerza a borrar el cache viejo en 'activate'.
-const CACHE_NAME = 'market-intel-cache-v29';
+const CACHE_NAME = 'market-intel-cache-v30';
 const urlsToCache = [
   './latest-report.html',
   './manifest.json',
@@ -16,6 +16,7 @@ const urlsToCache = [
   './css/layout.css',
   './css/components.css',
   './css/features.css',
+  './css/motion.css',
   './css/responsive.css',
   // Tabs
   './tabs/resumen.html',
@@ -30,6 +31,7 @@ const urlsToCache = [
   './js/sell-history.js',
   './js/tab-loader.js',
   './js/ui-utils.js',
+  './js/motion.js',
   // JS (existing modules)
   './js/app.js',
   './js/baseline.js',

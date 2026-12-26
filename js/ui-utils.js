@@ -69,7 +69,13 @@ function exportPDF() {
     html2canvas: { scale: 2, backgroundColor: getComputedStyle(document.body).backgroundColor, useCORS: true },
     jsPDF: { unit: 'mm', format: 'a3', orientation: 'portrait' }
   };
+  // Sin animaciones durante la exportación: html2pdf clona la página y las que
+  // empiezan en opacidad 0 saldrían en blanco.
+  var conAnim = document.body.classList.contains('anim');
+  document.body.classList.remove('anim');
+  function listo() { lbl.textContent = textoOriginal; document.body.classList.toggle('anim', conAnim); }
   var el = document.body.cloneNode(true);
+  var puertaClon = el.querySelector('#login-gate'); if (puertaClon) puertaClon.remove();
   var stickyClone = el.querySelector('.sticky-bar'); if (stickyClone) stickyClone.remove();
   var tabsNavClone = el.querySelector('.tabs-nav-wrap'); if (tabsNavClone) tabsNavClone.remove();
   el.style.paddingTop = '20px';
@@ -77,8 +83,8 @@ function exportPDF() {
   el.querySelectorAll('.tab-panel').forEach(function(p) { p.style.display = 'block'; });
   el.querySelectorAll('.modal-overlay').forEach(function(m) { m.remove(); });
   html2pdf().set(opt).from(el).save()
-    .then(function() { lbl.textContent = textoOriginal; })
-    .catch(function() { lbl.textContent = textoOriginal; });
+    .then(listo)
+    .catch(listo);
 }
 window.exportPDF = exportPDF;
 

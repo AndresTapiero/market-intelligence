@@ -96,3 +96,13 @@
   .sell-hist-table .col-venta { display:none }
 }
 @media(max-width:600px){.alloc-row{grid-template-columns:88px minmax(0,1fr) 64px auto;gap:8px}.alloc-label{font-size:11px}}
+/* Movil: los modales suben desde abajo como una hoja y las pestañas entran
+   del lado hacia el que se navega. Las animaciones estan en motion.css. */
+@media(max-width:600px){
+  .sticky-logo .logo-txt{display:none}
+  .sticky-logo .marca{width:32px;height:32px}
+  .modal-overlay{align-items:flex-end;padding:0}
+  .modal-card{max-width:none;border-radius:18px 18px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  .anim .modal-overlay.show .modal-card{animation:hoja-sube .3s var(--sale)}
+  .anim .tab-panel.entra>*{animation-name:lateral}
+}

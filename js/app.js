@@ -71,16 +71,37 @@ class InvestmentApp {
       if (session) {
         await this.afterLogin();
       } else {
-        document.getElementById('login-gate').style.display = 'flex';
+        const puerta = document.getElementById('login-gate');
+        puerta.classList.remove('cargando');
+        puerta.style.display = 'flex';
         document.getElementById('login-email').focus();
       }
     } catch (err) {
       console.error('❌ Error inicializando app:', err.message);
+      document.getElementById('login-gate')?.classList.remove('cargando');
     }
   }
 
   async afterLogin() {
-    document.getElementById('login-gate').style.display = 'none';
+    // La pantalla de apertura tapa la carga: antes se veían el formulario de
+    // login y unos totales de relleno hasta que llegaban los datos reales.
+    document.getElementById('login-gate').classList.add('cargando');
+    // Con la red muy lenta no se retiene la app más de 8 s.
+    const tope = setTimeout(() => this._cerrarApertura(), 8000);
+    try {
+      await this._cargarTodo();
+    } finally {
+      clearTimeout(tope);
+      this._cerrarApertura();
+    }
+  }
+
+  _cerrarApertura() {
+    if (window.cerrarApertura) window.cerrarApertura();
+    else document.getElementById('login-gate').style.display = 'none';
+  }
+
+  async _cargarTodo() {
     this._historicalReports = await this.portfolioHistoryService.loadHistoricalReports();
     this.uiManager.updateAuthStatus();
 
@@ -517,7 +538,7 @@ class InvestmentApp {
         const r = isToday ? 7 : isMin||isMax ? 5 : 4;
 
         // Glow para el punto actual
-        if (isToday) dotsHtml += `<circle cx="${cx}" cy="${cy}" r="14" fill="${clr}" fill-opacity="0.15"/>`;
+        if (isToday) dotsHtml += `<circle cx="${cx}" cy="${cy}" r="14" fill="${clr}" fill-opacity="0.15" class="chart-latido"/>`;
         dotsHtml += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${isToday?clr:'var(--surface)'}" stroke="${clr}" stroke-width="2"/>`;
 
         // Etiqueta de valor
@@ -545,19 +566,19 @@ class InvestmentApp {
       <stop offset="80%" stop-color="rgb(${rgb})" stop-opacity="0.04"/>
       <stop offset="100%" stop-color="rgb(${rgb})" stop-opacity="0"/>
     </linearGradient>
-    <style>
-      .cl-${uid}{stroke-dasharray:2000;stroke-dashoffset:2000;animation:draw-${uid} 1.4s cubic-bezier(.4,0,.2,1) forwards}
-      @keyframes draw-${uid}{to{stroke-dashoffset:0}}
-    </style>
   </defs>
   ${gridHtml}
   ${costLineHtml}
-  <path d="${areaPts}" fill="url(#${uid})"/>
-  <path d="${linePts}" fill="none" stroke="${clr}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="cl-${uid}"/>
+  <path d="${areaPts}" fill="url(#${uid})" class="chart-area"/>
+  <path d="${linePts}" fill="none" stroke="${clr}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="chart-linea"/>
   ${deltaHtml}
   ${dotsHtml}
 </svg>`;
 
+      // Se dibuja (animada) solo si cambió la línea. Al cargar se pinta dos
+      // veces seguidas: la segunda no debe cortar el trazo de la primera.
+      if (this._chartLinea !== linePts) { this._chartLinea = linePts; this._chartDesde = Date.now(); }
+      wrap.classList.toggle('chart-dibuja', Date.now() - this._chartDesde < 1500);
       wrap.innerHTML = svg;
 
       // ── 10. Header ───────────────────────────────────────────────────────────
