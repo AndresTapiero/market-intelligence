@@ -537,7 +537,7 @@ Usa solo ASCII en todos los textos.`;
 }
 
 // ─── CALCULAR SNAPSHOT DEL PORTAFOLIO ────────────────────────────────────────
-function computeSnapshot(positions, analysisData, cash) {
+export function computeSnapshot(positions, analysisData, cash) {
   const marketData = analysisData.assets ?? {};
   let totalCrypto = 0, totalStocks = 0, costBase = 0;
 
@@ -569,6 +569,9 @@ function computeSnapshot(positions, analysisData, cash) {
     actions:          analysisData.actions           || [],
     newOpportunities: analysisData.newOpportunities || [],
     watchlist:        analysisData.watchlist         || {},
+    // Precio de las candidatas: no son posiciones, así que no van a portfolio_assets.
+    watchPrices:      Object.fromEntries(WATCHLIST.filter(k => toNumber(marketData[k]?.price) > 0 && marketData[k].refreshed)
+      .map(k => [k, { price: toNumber(marketData[k].price), change7d: marketData[k].change7d ?? null }])),
     upcomingEvents:   analysisData.upcomingEvents    || [],
   };
 }

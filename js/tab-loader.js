@@ -92,6 +92,7 @@
       if (window.app && typeof window.app._renderPortfolioChart  === 'function') window.app._renderPortfolioChart();
     }
     if (e.detail && e.detail.tab === 'activos') {
+      if (window.app && typeof window.app._renderSeguimiento === 'function') window.app._renderSeguimiento();
       if (typeof window.renderSignals === 'function') window.renderSignals();
       if (typeof window.renderPnl === 'function') window.renderPnl();
       if (typeof window.renderComp === 'function') window.renderComp();

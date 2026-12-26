@@ -6,7 +6,7 @@
 
 import { SUPABASE_CONFIG } from './config.js';
 import { BaselineService } from './baseline-service.js';
-import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, serieEvolucion, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
+import { computePortfolio, pricesFromAssetData, dcaStatus, upcomingEvents, ALLOCATION_TARGETS, monthlyHistory, planDeAcciones, alertasDeCaidas, brechasDeAsignacion, serieEvolucion, scoreSalud, checkTradePrice, comprasSospechosas, editBuyFields, buyRowToForm } from './portfolio-model.js';
 import { dibujarEvolucion } from './evolution-chart.js';
 import { fmtUSD, fmtSigned, fmtPrice, fmtPct, signClass } from './format.js';
 import { AuthService } from './auth-service.js';
@@ -240,6 +240,7 @@ class InvestmentApp {
       this._renderOportunidades();
       this._renderAnalista();
       this._renderAlertas();
+      this._renderSeguimiento();
       this._renderEvents();
       this._renderMonthFilter();
       await this._loadBuyHistory();
@@ -626,13 +627,7 @@ class InvestmentApp {
       if (rc) { rc.style.width = cryptoRatio + '%'; const lbl = rc.querySelector('.ratio-label'); if (lbl) lbl.textContent = 'Crypto ' + cryptoRatio + '%'; }
       if (rs) { rs.style.width = stocksRatio + '%'; const lbl = rs.querySelector('.ratio-label'); if (lbl) lbl.textContent = 'Acc. '    + stocksRatio + '%'; }
 
-      // Score items
-      const si = document.getElementById('scoreItems');
-      if (si) si.innerHTML =
-        `<div class="score-item">📊 Balance ${cryptoRatio}/${stocksRatio} crypto/acc.</div>` +
-        `<div class="score-item ${cls(cryptoPnlPct)}">₿ Crypto P&L ${fmtPct(cryptoPnlPct)}</div>` +
-        `<div class="score-item ${cls(stocksPnlPct)}">📈 Acciones P&L ${fmtPct(stocksPnlPct)}</div>` +
-        `<div class="score-item pos">✓ DCA activo</div>`;
+      this._renderScore(P);
 
       // BTC break-even: cuánto le falta al precio para alcanzar el costo medio.
       const btc = byAsset.find(a => a.key === 'btc');
@@ -1262,6 +1257,84 @@ class InvestmentApp {
     if (rb && snap.riskProfile) {
       const nodo = [...rb.childNodes].find(n => n.nodeType === 3);
       if (nodo) nodo.textContent = 'Perfil de riesgo: ' + snap.riskProfile;
+    }
+  }
+
+  /** Score de salud: las reglas están en scoreSalud(); aquí se muestran sus partes. */
+  _renderScore(portafolio) {
+    const cont = document.getElementById('scoreItems');
+    if (!cont) return;
+    const dca = dcaStatus(this._journal || []);
+    // Sin la bitácora cargada no se puede juzgar el DCA: mejor nada que un dato falso.
+    const r = this._journal ? scoreSalud(portafolio, dca) : null;
+    const num = document.getElementById('scoreNum');
+    const nivel = document.getElementById('scoreNivel');
+    const barra = document.getElementById('scoreBarra');
+    const card = document.getElementById('scoreCard');
+    card.dataset.nivel = r?.nivel ?? '';
+    num.textContent = r ? r.nota.toFixed(1) : '—';
+    nivel.textContent = r ? { bueno: 'Saludable', medio: 'En observación', bajo: 'Requiere atención' }[r.nivel] : 'Sin datos';
+    barra.style.width = r ? r.nota * 10 + '%' : '0';
+    cont.replaceChildren();
+    if (!r) return;
+
+    const fila = (nombre, detalle, puntos) => {
+      const f = document.createElement('div');
+      f.className = 'score-item';
+      for (const [clase, t] of [['score-item-nombre', nombre], ['score-item-detalle', detalle], ['score-item-puntos num', puntos]]) {
+        const e = document.createElement('span');
+        e.className = clase;
+        e.textContent = t;
+        f.append(e);
+      }
+      cont.append(f);
+    };
+    const pts = x => `${x.puntos.toFixed(1)}/${x.max}`;
+    const parte = id => r.partes.find(x => x.id === id);
+    fila('Balance', `${parte('balance').fuera.toFixed(0)}% fuera de tu asignación objetivo`, pts(parte('balance')));
+    fila('Resultado', `${fmtPct(parte('resultado').pnlPct)} sobre lo invertido`, pts(parte('resultado')));
+    const estado = d => d.completo ? 'hecho' : d.parcial ? `faltan ${fmtUSD(d.falta)}` : new Date().getDate() < d.dia ? `toca el ${d.dia}` : 'pendiente';
+    const conDca = parte('dca');
+    fila('DCA del mes', dca.map(d => `${d.id === 'btc' ? 'BTC' : 'Acciones'}: ${estado(d)}`).join(' · '),
+      conDca ? pts(conDca) : 'aún no toca');
+  }
+
+  /** Candidatas en seguimiento: señal, nota y precio del último reporte. */
+  _renderSeguimiento() {
+    const grid = document.getElementById('watchGrid');
+    const tpl = document.getElementById('watchCardTemplate');
+    if (!grid || !tpl) return;
+    const rep = this._historicalReports?.[0];
+    const snap = rep?.portfolio_snapshot ?? {};
+    const lista = (Array.isArray(snap.watchlist) ? snap.watchlist : [])
+      .filter(w => w?.ticker && !(window.EXISTING_ASSETS?.[String(w.ticker).toLowerCase()]?.qty > 0));
+    grid.replaceChildren();
+    if (!lista.length) {
+      const v = document.createElement('div');
+      v.className = 'chart-vacia';
+      v.textContent = 'El último reporte no trae candidatas en seguimiento.';
+      grid.append(v);
+      return;
+    }
+    for (const w of lista) {
+      const nodo = tpl.content.cloneNode(true);
+      const q = c => nodo.querySelector(c);
+      const precio = snap.watchPrices?.[String(w.ticker).toLowerCase()];
+      const compra = w.signal === 'BUY';
+      q('.asset-icon').textContent = String(w.ticker)[0].toUpperCase();
+      q('.asset-ticker').textContent = String(w.ticker).toUpperCase();
+      q('.signal-badge').textContent = compra ? 'COMPRAR' : 'ESPERAR';
+      q('.signal-badge').classList.add(compra ? 'signal-buy' : 'signal-wait');
+      q('.asset-price').textContent = precio?.price > 0 ? fmtPrice(precio.price) : 'Precio desde el próximo reporte';
+      q('.asset-price').classList.toggle('sin-precio', !(precio?.price > 0));
+      const c = q('.asset-change');
+      if (precio?.change7d && precio.change7d !== '—') {
+        c.textContent = `${precio.change7d} en la semana del reporte`;
+        c.classList.add(String(precio.change7d).startsWith('-') ? 'neg' : 'pos');
+      } else c.remove();
+      q('.asset-context').textContent = w.note || '';
+      q('.watch-tag').textContent = `Según el reporte del ${fmtFecha(rep.report_date)} · no lo tienes`;
+      grid.append(nodo);
     }
   }
 

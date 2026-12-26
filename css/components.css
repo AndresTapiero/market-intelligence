@@ -50,7 +50,17 @@
 .score-bar-wrap{height:7px;background:var(--surface2);border-radius:4px;margin-bottom:12px;overflow:hidden}
 .score-bar{height:7px;border-radius:4px;transition:width .6s cubic-bezier(.4,0,.2,1)}
 .score-items{display:flex;flex-direction:column;gap:4px}
-.score-item{font-size:11px;color:var(--text-muted);font-family:var(--mono)}
+.score-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:baseline;font-size:12px;line-height:1.5;color:var(--text-muted)}
+.score-item-nombre{color:var(--text);font-weight:600}
+.score-item-puntos{font-family:var(--mono);color:var(--text-dim);white-space:nowrap}
+.score-card{--nivel:var(--text-muted);--nivel-dim:var(--surface2)}
+.score-card[data-nivel=bueno]{--nivel:var(--green);--nivel-dim:var(--green-dim)}
+.score-card[data-nivel=medio]{--nivel:var(--yellow);--nivel-dim:var(--yellow-dim)}
+.score-card[data-nivel=bajo]{--nivel:var(--red);--nivel-dim:var(--red-dim)}
+.score-num{color:var(--nivel)}
+.score-label-badge{color:var(--nivel);background:var(--nivel-dim)}
+.score-bar{background:var(--nivel)}
+.asset-price.sin-precio{font-size:12px;font-weight:500;color:var(--text-muted)}
 .ratio-bar{display:flex;height:20px;border-radius:6px;overflow:hidden;margin:10px 0 0}
 .ratio-crypto{display:flex;align-items:center;justify-content:center;background:#f7931a}
 .ratio-stocks{display:flex;align-items:center;justify-content:center;background:var(--green)}

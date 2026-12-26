@@ -63,19 +63,14 @@
 
 <h2 class="section-title">Indicadores clave</h2>
 <div class="insights-top mb">
-  <div class="score-card">
+  <div class="score-card" id="scoreCard">
     <h3 class="section-title" style="margin-bottom:10px">Score de salud<span class="info-icon" data-tooltip-key="health_score">ⓘ</span></h3>
     <div class="score-top">
-      <div><span class="score-num" style="color:var(--green)">9.5</span><span class="score-denom">/10</span></div>
-      <span class="score-label-badge" style="background:var(--green)22;color:var(--green)">Saludable</span>
+      <div><span class="score-num num" id="scoreNum">—</span><span class="score-denom">/10</span></div>
+      <span class="score-label-badge" id="scoreNivel">Calculando</span>
     </div>
-    <div class="score-bar-wrap"><div class="score-bar" style="width:95%;background:var(--green)"></div></div>
-    <div class="score-items" id="scoreItems">
-      <div class="score-item">📊 Balance —/— crypto/acc.</div>
-      <div class="score-item">₿ Crypto P&L —</div>
-      <div class="score-item">📈 Acciones P&L —</div>
-      <div class="score-item pos">✓ DCA activo</div>
-    </div>
+    <div class="score-bar-wrap"><div class="score-bar" id="scoreBarra" style="width:0"></div></div>
+    <div class="score-items" id="scoreItems"></div>
     <div class="ratio-bar">
       <div class="ratio-crypto" id="ratioCrypto" style="width:78%"><span class="ratio-label">Crypto —%</span></div>
       <div class="ratio-stocks" id="ratioStocks" style="width:22%"><span class="ratio-label">Acc. —%</span></div>
@@ -85,11 +80,6 @@
     <div class="insight-label">📍 BTC Break-even<span class="info-icon" data-tooltip-key="breakeven">ⓘ</span></div>
     <div class="insight-value" id="btcBreakevenPct" style="color:var(--orange)">—</div>
     <div class="insight-sub">Costo avg: <strong id="btcBreakevenCost">—</strong><br>Precio: <strong id="btcBreakevenPrice">—</strong><br><span id="btcBreakevenSub">—</span></div>
-  </div>
-  <div class="insight-card">
-    <div class="insight-label">📅 Retorno anualizado<span class="info-icon" data-tooltip-key="annualized_return">ⓘ</span></div>
-    <div class="insight-value neg">-89.5%</div>
-    <div class="insight-sub">Proyección sobre 4 reportes de historial real</div>
   </div>
 </div>
 

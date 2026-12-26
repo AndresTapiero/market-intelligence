@@ -637,3 +637,39 @@ export function marcasEje(min, max, n = 4) {
   for (let k = Math.ceil(min / paso); k * paso <= max; k++) out.push(k * paso);
   return out;
 }
+
+/**
+ * Score de salud (0–10) con reglas a la vista. Antes era un "9.5 Saludable"
+ * escrito en el HTML que nunca cambiaba.
+ *
+ *   Balance   4 pts  pierde todo si 50 pp del portafolio están fuera del
+ *                    objetivo de asignación (ALLOCATION_TARGETS)
+ *   Resultado 3 pts  completos sin pérdida; 0 con -50 % o peor
+ *   DCA       3 pts  proporcional a lo aportado. Solo cuentan los que ya
+ *                    tocaban este mes: no se castiga uno que aún no vence.
+ *
+ * Si ningún DCA ha vencido, la nota se calcula sobre los otros 7 puntos.
+ * @returns {null|{nota:number, nivel:string, partes:Array}} null sin posiciones
+ */
+export function scoreSalud(portfolio, dca = [], hoy = new Date()) {
+  const { totals, allocation } = portfolio ?? {};
+  if (!(totals?.market > 0)) return null;
+  const limitar = x => Math.max(0, Math.min(1, x));
+
+  const fuera = ALLOCATION_TARGETS.reduce((s, t) => s + Math.abs((allocation?.[t.key] ?? 0) - t.target), 0) / 2;
+  const partes = [
+    { id: 'balance', max: 4, puntos: 4 * limitar(1 - fuera / 50), fuera },
+    { id: 'resultado', max: 3, puntos: 3 * limitar(1 + Math.min(0, totals.pnlPct) / 50), pnlPct: totals.pnlPct },
+  ];
+
+  const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
+  const vencidos = dca.filter(d => d.completo || hoy.getDate() >= Math.min(d.dia, ultimoDia));
+  if (vencidos.length) {
+    const avance = vencidos.reduce((s, d) => s + limitar(d.invertido / d.monto), 0) / vencidos.length;
+    partes.push({ id: 'dca', max: 3, puntos: 3 * avance });
+  }
+
+  const max = partes.reduce((s, p) => s + p.max, 0);
+  const nota = Math.round((partes.reduce((s, p) => s + p.puntos, 0) / max) * 100) / 10;
+  return { nota, nivel: nota >= 7.5 ? 'bueno' : nota >= 5 ? 'medio' : 'bajo', partes };
+}

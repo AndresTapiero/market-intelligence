@@ -108,7 +108,12 @@ export function crearDatosDemo(hoy = new Date()) {
           ? [{ num: '01', text: 'Ejecutar el DCA mensual de 50 USD en BTC.' },
              { num: '02', text: 'Asignar los 50 USD de acciones a QQQ este mes.' }]
           : [],
-        newOpportunities: [], watchlist: {}, upcomingEvents: [],
+        newOpportunities: [], upcomingEvents: [],
+        watchlist: [
+          { ticker: 'schd', signal: 'WAIT', note: 'Dato de ejemplo: esperar una correccion antes de entrar.' },
+          { ticker: 'vti', signal: 'BUY', note: 'Dato de ejemplo: mercado total de EE. UU. en un solo ETF.' },
+        ],
+        watchPrices: { schd: { price: 31.2, change7d: '-0.8%' } },
       },
     };
   };
